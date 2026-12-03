@@ -29,8 +29,8 @@
 .dps-switch.is-focused,
 .sp-switch.is-focused,
 .subs-pill.is-focused {
-  box-shadow: 0 0 0 2px #ffffff,
-              0 6px 18px rgba(0, 0, 0, .75);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, .92),
+              0 0 0 7px rgba(210, 21, 37, .45);
 }
 
 
@@ -52,7 +52,7 @@
   max-width: 980px;
   font-size: 22px;
   line-height: 32px;
-  color: #8f8e88;
+  color: #8b95a3;
 }
 .subs-preview {
   position: relative;
@@ -60,8 +60,8 @@
   height: 236px;
   border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, .10);
-  background: -webkit-linear-gradient(135deg, #17181d 0%, #1f2024 55%, #101114 100%);
-  background: linear-gradient(135deg, #17181d 0%, #1f2024 55%, #101114 100%);
+  background: -webkit-linear-gradient(135deg, #101a29 0%, #1c2738 55%, #0a0f17 100%);
+  background: linear-gradient(135deg, #101a29 0%, #1c2738 55%, #0a0f17 100%);
   overflow: hidden;
 }
 .subs-preview::after {
@@ -77,7 +77,7 @@
   left: 26px; top: 20px;
   font-size: 17px;
   letter-spacing: 1.6px;
-  color: #8f8e88;
+  color: #8b95a3;
   text-transform: uppercase;
 }
 .subs-preview-text {
@@ -107,7 +107,7 @@
   font-size: 21px;
   line-height: 26px;
   letter-spacing: .6px;
-  color: #8f8e88;
+  color: #8b95a3;
 }
 .subs-pills {
   display: -webkit-box;
@@ -131,7 +131,7 @@
   box-sizing: border-box;
   border-radius: 10px;
   background: #181818;
-  color: #e9e4d8;
+  color: #c7cdd4;
   font-size: 23px;
   line-height: 1;
 }
@@ -140,7 +140,7 @@
   color: #ffffff;
 }
 .subs-pill.is-focused {
-  background: rgba(255, 255, 255, 0.22);
+  background: #d21525;
   color: #ffffff;
 }
 .subs-swatch {
@@ -155,7 +155,7 @@
   margin-top: 8px;
   font-size: 19px;
   line-height: 26px;
-  color: #8f8e88;
+  color: #6f7884;
 }
 
 /* --- Subtitle overlay honours the saved style ---------------------------- */
@@ -203,8 +203,8 @@
    DETAIL + PLAYER PANEL
    ============================================================================= */
 #screen-detail {
-  background: -webkit-radial-gradient(70% 18%, 1200px 700px, #1b1c20 0%, #050505 72%);
-  background: radial-gradient(1200px 700px at 70% 18%, #1b1c20 0%, #050505 72%);
+  background: -webkit-radial-gradient(70% 18%, 1200px 700px, #161c25 0%, #050505 72%);
+  background: radial-gradient(1200px 700px at 70% 18%, #161c25 0%, #050505 72%);
 }
 .detail-left {
   left: 72px;
@@ -233,13 +233,13 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12);
 }
 .detail-btn.is-focused {
-  background: rgba(255, 255, 255, 0.22);
-  box-shadow: 0 0 0 2px #ffffff, 0 4px 14px rgba(0, 0, 0, 0.6);
-  -webkit-transform: scale(1.025);
-  transform: scale(1.025);
+  background: #d21525;
+  box-shadow: 0 0 0 3px #ffffff;
+  -webkit-transform: scale(1.04);
+  transform: scale(1.04);
 }
 .detail-btn.is-selected {
-  background: rgba(229, 9, 20, 0.85);
+  background: rgba(210, 21, 37, .92);
 }
 .detail-more {
   color: #8fe9ff;
@@ -251,11 +251,8 @@
 }
 .detail-season.is-focused,
 .detail-episode.is-focused {
-  background: rgba(255, 255, 255, 0.22);
+  background: #d21525;
   color: #ffffff;
-  box-shadow: 0 0 0 2px #ffffff;
-  -webkit-transform: scale(1.015);
-  transform: scale(1.015);
 }
 .detail-related {
   padding-left: 18px;
@@ -266,7 +263,7 @@
   left: 0; top: 7px;
   width: 5px; height: 30px;
   border-radius: 3px;
-  background: #c8912f;
+  background: #d21525;
 }
 
 /* Player bottom panel (PlaySettingView) */
@@ -288,7 +285,7 @@
   line-height: 34px;
   letter-spacing: 1.8px;
   font-weight: bold;
-  color: #8f8e88;
+  color: #8b95a3;
 }
 .psv-row.is-row-focused .psv-title {
   font-size: 34px;
@@ -298,15 +295,15 @@
 .psv-btn {
   border-radius: 12px;
   background: #1b1b1b;
-  color: #e6e0d4;
+  color: #d7dde4;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08);
 }
 .psv-btn.is-focused {
-  background: rgba(255, 255, 255, 0.22);
+  background: #d21525;
   color: #ffffff;
-  box-shadow: 0 0 0 2px #ffffff;
-  -webkit-transform: scale(1.025);
-  transform: scale(1.025);
+  box-shadow: 0 0 0 3px #ffffff;
+  -webkit-transform: scale(1.03);
+  transform: scale(1.03);
 }
 .psv-btn.is-selected {
   color: #ffffff;
@@ -317,15 +314,13 @@
 .psv-ep-btn.is-focused,
 .psv-ep-btn.is-selected.is-focused,
 .psv-ep-btn.is-current.is-focused {
-  background: rgba(255, 255, 255, 0.22);
+  background: #d21525;
   color: #ffffff;
-  outline: none;
-  box-shadow: 0 0 0 2px #ffffff, 0 4px 12px rgba(0, 0, 0, 0.5);
-  -webkit-transform: scale(1.015);
-  transform: scale(1.015);
+  outline: 3px solid #ffffff;
+  box-shadow: 0 6px 20px rgba(210, 21, 37, .55);
 }
 .psv-range-btn.is-selected {
-  color: #f3d9a8;
+  color: #ff6b76;
 }
 
 .home-sidebar-bg {
@@ -349,14 +344,14 @@
   left: 0; top: 0;
   width: 302px; height: 78px;
   border-radius: 14px;
-  background: -webkit-linear-gradient(left, #a9731f 0%, #c8912f 100%);
-  background: linear-gradient(to right, #a9731f 0%, #c8912f 100%);
+  background: -webkit-linear-gradient(left, #b3101d 0%, #d21525 100%);
+  background: linear-gradient(to right, #b3101d 0%, #d21525 100%);
   box-shadow: none;
 }
 .tab-item .tab-icon {
   left: 24px; top: 22px;
   width: 34px; height: 34px;
-  color: #8f8e88;
+  color: #8b95a3;
 }
 .tab-item .tab-icon svg { width: 34px; height: 34px; }
 .tab-item.is-selected { background: #1d1d1d; }
@@ -394,17 +389,16 @@
   overflow: hidden;
 }
 .poster.is-focused {
-  -webkit-transform: scale(1.03);
-  transform: scale(1.03);
+  -webkit-transform: scale(1.055);
+  transform: scale(1.055);
 }
 .poster.is-focused::after {
-  display: none;
-  box-shadow: none;
+  box-shadow: inset 0 0 0 3px #ffffff;
+  border-radius: 12px;
 }
 .poster.is-focused {
-  outline: none;
-  border: 2px solid rgba(255, 255, 255, 0.92);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.85);
+  outline: 3px solid rgba(210, 21, 37, .85);
+  outline-offset: 2px;
 }
 .poster .p-title {
   font-size: 22px;
@@ -430,12 +424,12 @@
   left: 0; top: 6px;
   width: 5px; height: 28px;
   border-radius: 3px;
-  background: #c8912f;
+  background: #d21525;
 }
 .catalog-empty {
   font-size: 25px;
   line-height: 34px;
-  color: #8f8e88;
+  color: #8b95a3;
 }
 .home-page {
   padding-bottom: 90px;
@@ -460,18 +454,18 @@
   margin-right: 22px;
   border-radius: 11px;
   background: #181818;
-  color: #e6e0d4;
+  color: #d7dde4;
   font-size: 25px;
 }
 .catalog-pager-btn.is-focused {
-  background: rgba(255, 255, 255, 0.22);
+  background: #d21525;
   color: #ffffff;
-  box-shadow: 0 0 0 2px #ffffff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, .9);
 }
 .catalog-pager-info {
   margin-right: 22px;
   font-size: 22px;
-  color: #8f8e88;
+  color: #8b95a3;
 }
 
 /* --- Share panel: free + anti-resale + Telegram QR ----------------------- */
@@ -490,7 +484,7 @@
   max-width: 1020px;
   font-size: 22px;
   line-height: 32px;
-  color: #8f8e88;
+  color: #8b95a3;
 }
 .share-free {
   display: -webkit-box;
@@ -523,8 +517,8 @@
   margin-top: 16px;
   padding: 18px 24px;
   border-radius: 14px;
-  background: #211a10;
-  border: 1px solid rgba(200, 145, 47, .55);
+  background: #240e11;
+  border: 1px solid rgba(210, 21, 37, .55);
 }
 .share-warning-title {
   font-size: 24px;
@@ -586,15 +580,15 @@
 .share-qr-url {
   margin-top: 4px;
   font-size: 19px;
-  color: #8f8e88;
+  color: #6f7884;
 }
 .sp-about-free {
   position: absolute;
   left: 52px; right: 52px; top: 486px;
   padding: 16px 20px;
   border-radius: 12px;
-  background: #211a10;
-  border: 1px solid rgba(200, 145, 47, .5);
+  background: #240e11;
+  border: 1px solid rgba(210, 21, 37, .5);
   font-size: 23px;
   line-height: 32px;
   color: #ffd7db;
@@ -659,8 +653,8 @@
   box-sizing: border-box;
   border-radius: 20px;
   border: 1px solid rgba(255, 255, 255, .14);
-  background: -webkit-linear-gradient(top, #1c1d21 0%, #0e0f12 100%);
-  background: linear-gradient(to bottom, #1c1d21 0%, #0e0f12 100%);
+  background: -webkit-linear-gradient(top, #171d27 0%, #080b10 100%);
+  background: linear-gradient(to bottom, #171d27 0%, #080b10 100%);
   box-shadow: 0 30px 90px rgba(0, 0, 0, .85);
 }
 .catalog-filter-card::-webkit-scrollbar { display: none; }
@@ -725,9 +719,9 @@
   text-overflow: ellipsis;
 }
 .catalog-filter-option.is-focused {
-  background: rgba(255, 255, 255, 0.22);
+  background: #d21525;
   border-color: #ffffff;
-  box-shadow: 0 0 0 2px #ffffff;
+  box-shadow: 0 0 0 3px #ffffff;
   color: #ffffff;
   font-weight: bold;
 }

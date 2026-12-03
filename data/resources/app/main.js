@@ -4,12 +4,51 @@ const path = require("node:path");
 const fs = require("node:fs");
 const http = require("node:http");
 
-// Modern Windows DirectComposition NV12 hardware video decode (NVIDIA NVDEC / D3D11)
-app.commandLine.appendSwitch("use-angle", "d3d11");
-app.commandLine.appendSwitch("ignore-gpu-blocklist");
-app.commandLine.appendSwitch("enable-gpu-compositing");
-app.commandLine.appendSwitch("enable-accelerated-video-decode");
-app.commandLine.appendSwitch("enable-features", "D3D11VideoDecoder,MediaFoundationVideoDecoder,DirectCompositionUseNV12DecodeSwapChain,UseMultiPlaneFormatForHardwareVideo");
+const VALID_VIDEO_PROFILES = ["auto", "nvidia", "amd_intel", "opengl", "low_end"];
+const gpuProfilePath = path.join(app.getPath("userData"), "gpu-profile.json");
+function readVideoProfile() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(gpuProfilePath, "utf8"));
+    const p = String(raw && raw.profile || "nvidia").trim();
+    if (VALID_VIDEO_PROFILES.includes(p)) return p;
+  } catch (_) {}
+  return "nvidia";
+}
+function writeVideoProfile(profile) {
+  const safe = VALID_VIDEO_PROFILES.includes(profile) ? profile : "auto";
+  try {
+    fs.mkdirSync(path.dirname(gpuProfilePath), { recursive: true });
+    fs.writeFileSync(gpuProfilePath, JSON.stringify({ profile: safe, updatedAt: Date.now() }, null, 2), "utf8");
+  } catch (_) {}
+  return safe;
+}
+
+const activeVideoProfile = readVideoProfile();
+if (activeVideoProfile === "nvidia") {
+  app.commandLine.appendSwitch("use-angle", "d3d11");
+  app.commandLine.appendSwitch("ignore-gpu-blocklist");
+  app.commandLine.appendSwitch("enable-gpu-compositing");
+  app.commandLine.appendSwitch("enable-accelerated-video-decode");
+  app.commandLine.appendSwitch("enable-features", "D3D11VideoDecoder,MediaFoundationVideoDecoder,DirectCompositionUseNV12DecodeSwapChain,UseMultiPlaneFormatForHardwareVideo");
+} else if (activeVideoProfile === "amd_intel") {
+  app.commandLine.appendSwitch("use-angle", "d3d11");
+  app.commandLine.appendSwitch("enable-gpu-compositing");
+  app.commandLine.appendSwitch("enable-accelerated-video-decode");
+  app.commandLine.appendSwitch("enable-features", "D3D11VideoDecoder");
+} else if (activeVideoProfile === "opengl") {
+  app.commandLine.appendSwitch("use-angle", "gl");
+  app.commandLine.appendSwitch("enable-gpu-compositing");
+  app.commandLine.appendSwitch("enable-accelerated-video-decode");
+} else if (activeVideoProfile === "low_end") {
+  app.commandLine.appendSwitch("disable-accelerated-video-decode");
+  app.commandLine.appendSwitch("disable-gpu-vsync");
+  app.commandLine.appendSwitch("use-angle", "swiftshader");
+} else {
+  app.commandLine.appendSwitch("use-angle", "d3d11");
+  app.commandLine.appendSwitch("enable-gpu-compositing");
+  app.commandLine.appendSwitch("enable-accelerated-video-decode");
+  app.commandLine.appendSwitch("enable-features", "D3D11VideoDecoder,MediaFoundationVideoDecoder");
+}
 app.commandLine.appendSwitch("disk-cache-size", "268435456");
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
@@ -111,7 +150,7 @@ else {
       maximizable: true,
       show: false,
       backgroundColor: "#000000",
-      title: "XuperTV 3.1.96 para Windows",
+      title: "Super TV para Windows",
       autoHideMenuBar: true,
       icon: path.join(__dirname, "build", "icon.ico"),
       webPreferences: {
@@ -243,6 +282,21 @@ else {
         if (mainWindow.isFullScreen()) mainWindow.setFullScreen(false);
         mainWindow.maximize();
         saveWindowConfig({ maximized: true });
+        return { ok: true };
+      });
+      ipcMain.handle("xuper:video-profile:get", event => {
+        if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("No autorizado");
+        return { active: activeVideoProfile, saved: readVideoProfile() };
+      });
+      ipcMain.handle("xuper:video-profile:set", (event, payload) => {
+        if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("No autorizado");
+        const saved = writeVideoProfile(payload && payload.profile);
+        return { ok: true, active: activeVideoProfile, saved, needsRestart: saved !== activeVideoProfile };
+      });
+      ipcMain.handle("xuper:app:relaunch", event => {
+        if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("No autorizado");
+        app.relaunch();
+        app.exit(0);
         return { ok: true };
       });
 

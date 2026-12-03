@@ -789,12 +789,21 @@
     var lastBarTick = 0;
     video.addEventListener("timeupdate", function () {
       var now = Date.now();
-      if (now - lastBarTick < 400) return;
+      if (now - lastBarTick < 150) return;
       lastBarTick = now;
       if (vodBar.classList.contains("dpb-mouse-visible") || vodBar.classList.contains("is-visible") || (liveBar && liveBar.classList.contains("dpb-mouse-visible"))) {
         updateBarState();
       }
     });
+    var lastProgTick = 0;
+    video.addEventListener("progress", function () {
+      var now = Date.now();
+      if (now - lastProgTick < 200) return;
+      lastProgTick = now;
+      updateBarState();
+    });
+    video.addEventListener("durationchange", updateBarState);
+    video.addEventListener("canplay", updateBarState);
     video.addEventListener("loadedmetadata", function () {
       if (isSeekableVod() && speedIdx !== 1) applySpeed(speedIdx);
       updateBarState();
@@ -1433,9 +1442,295 @@
     }
   }
 
+  function mountCustomSourcesManager() {
+    var svcBase = (window.XUPERTV_API && window.XUPERTV_API.devServiceUrl) || "http://127.0.0.1:8915";
+
+    function callSvc(method, payload) {
+      var url = svcBase + "/" + method + (payload ? "?q=" + encodeURIComponent(JSON.stringify(payload)) : "");
+      return fetch(url).then(function (r) { return r.json(); });
+    }
+
+    function enhanceAddonsPanel() {
+      // Shortcut button inside "Mi cuenta" to jump straight to "Agregar API / M3U"
+      var accActions = document.querySelector("#screen-settings .account-actions");
+      if (accActions && !accActions.querySelector(".csrc-quick-btn")) {
+        var qBtn = document.createElement("button");
+        qBtn.type = "button";
+        qBtn.className = "account-action-btn focusable csrc-quick-btn";
+        qBtn.innerHTML = '<span>+ Agregar API / M3U</span>';
+        qBtn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          if (typeof window.openSettingsCategory === "function") {
+            window.openSettingsCategory("addons", true);
+          }
+        });
+        accActions.appendChild(qBtn);
+
+        var gpuBtn = document.createElement("button");
+        gpuBtn.type = "button";
+        gpuBtn.className = "account-action-btn focusable gpu-quick-btn";
+        gpuBtn.innerHTML = '<span>Gráfica y Rendimiento PC</span>';
+        gpuBtn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          if (typeof window.openSettingsCategory === "function") {
+            window.openSettingsCategory("display", true);
+          }
+        });
+        accActions.appendChild(gpuBtn);
+      }
+
+      var panel = document.querySelector("#screen-settings .addons-panel");
+      if (!panel || panel.dataset.customSrcMounted === "1") return;
+      panel.dataset.customSrcMounted = "1";
+
+      var box = document.createElement("div");
+      box.className = "custom-src-box";
+      box.innerHTML =
+        '<div class="custom-src-heading">Agregar mi propia API, lista M3U o enlace</div>' +
+        '<div class="custom-src-sub">Soporta listas M3U / M3U8, enlaces Xtream (get.php), APIs JSON de canales o un enlace directo (.m3u8 / .ts / .mp4). Se guarda con respaldo local y aparece en <b>Categorías de TV</b> sin borrar tus canales.</div>' +
+        '<div class="custom-src-row">' +
+          '<input id="csrc-name" class="custom-src-input" type="text" placeholder="Nombre (ej: Mi Lista, Deportes, API...)"/>' +
+          '<input id="csrc-url" class="custom-src-input is-url" type="text" placeholder="https://... (pegar con Ctrl+V)"/>' +
+          '<button id="csrc-add" class="custom-src-btn" type="button">+ Agregar</button>' +
+        '</div>' +
+        '<div id="csrc-status" class="custom-src-status"></div>' +
+        '<div id="csrc-list" class="custom-src-list"></div>';
+
+      var actionBtn = panel.querySelector(".account-action-btn");
+      if (actionBtn) panel.insertBefore(box, actionBtn);
+      else panel.appendChild(box);
+
+      var nameEl = box.querySelector("#csrc-name");
+      var urlEl = box.querySelector("#csrc-url");
+      var addBtn = box.querySelector("#csrc-add");
+      var statusEl = box.querySelector("#csrc-status");
+      var listEl = box.querySelector("#csrc-list");
+
+      function guardInputKeys(inp) {
+        inp.addEventListener("keydown", function (ev) {
+          var k = ev.keyCode || ev.which;
+          if (k === 13) { ev.preventDefault(); ev.stopPropagation(); addBtn.click(); return; }
+          if (k !== 27) ev.stopPropagation();
+        });
+        inp.addEventListener("click", function (ev) { ev.stopPropagation(); inp.focus(); });
+      }
+      guardInputKeys(nameEl);
+      guardInputKeys(urlEl);
+
+      function renderList(sources) {
+        listEl.innerHTML = "";
+        if (!Array.isArray(sources) || !sources.length) {
+          listEl.innerHTML = '<div class="custom-src-sub">Todavía no agregaste fuentes propias.</div>';
+          return;
+        }
+        sources.forEach(function (src) {
+          var item = document.createElement("div");
+          item.className = "custom-src-item";
+          var info = document.createElement("div");
+          info.className = "custom-src-item-info";
+          var nm = document.createElement("div");
+          nm.className = "custom-src-item-name";
+          nm.textContent = "★ " + (src.name || "Mi Lista") + (src.count ? " (" + src.count + " canales)" : "");
+          var ur = document.createElement("div");
+          ur.className = "custom-src-item-url";
+          ur.textContent = src.url || "";
+          info.appendChild(nm);
+          info.appendChild(ur);
+          var del = document.createElement("button");
+          del.type = "button";
+          del.className = "custom-src-del";
+          del.textContent = "Quitar";
+          del.addEventListener("click", function (ev) {
+            ev.stopPropagation();
+            del.disabled = true;
+            callSvc("customSourcesRemove", { id: src.id }).then(function (res) {
+              if (window.__xuper && window.__xuper.resetLiveCats) window.__xuper.resetLiveCats();
+              statusEl.className = "custom-src-status ok";
+              statusEl.textContent = "Fuente eliminada.";
+              renderList(res && res.sources ? res.sources : []);
+            }).catch(function () { del.disabled = false; });
+          });
+          item.appendChild(info);
+          item.appendChild(del);
+          listEl.appendChild(item);
+        });
+      }
+
+      addBtn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        var n = (nameEl.value || "").trim();
+        var u = (urlEl.value || "").trim();
+        if (!u) {
+          statusEl.className = "custom-src-status err";
+          statusEl.textContent = "Pegá una URL (M3U, M3U8, API JSON o enlace de stream).";
+          urlEl.focus();
+          return;
+        }
+        addBtn.disabled = true;
+        statusEl.className = "custom-src-status";
+        statusEl.textContent = "Descargando y validando canales...";
+        callSvc("customSourcesAdd", { name: n || "Mi Lista", url: u }).then(function (res) {
+          addBtn.disabled = false;
+          if (!res || !res.returnValue) {
+            statusEl.className = "custom-src-status err";
+            statusEl.textContent = (res && res.errorText) || "No se pudo cargar esa URL.";
+            return;
+          }
+          nameEl.value = "";
+          urlEl.value = "";
+          if (window.__xuper && window.__xuper.resetLiveCats) window.__xuper.resetLiveCats();
+          statusEl.className = "custom-src-status ok";
+          statusEl.textContent = "✓ Agregado: " + res.count + " canales listos en Categorías de TV (★ " + (res.source && res.source.name || "Mi Lista") + ").";
+          renderList(res.sources || []);
+        }).catch(function (err) {
+          addBtn.disabled = false;
+          statusEl.className = "custom-src-status err";
+          statusEl.textContent = "Error al conectar: " + (err && err.message || err);
+        });
+      });
+
+      callSvc("customSourcesList").then(function (res) {
+        renderList(res && res.sources ? res.sources : []);
+      }).catch(function () { renderList([]); });
+    }
+
+    enhanceAddonsPanel();
+    if (typeof MutationObserver !== "undefined") {
+      var settingsEl = document.getElementById("screen-settings");
+      if (settingsEl) {
+        new MutationObserver(function () { enhanceAddonsPanel(); }).observe(settingsEl, { childList: true, subtree: true });
+      }
+    }
+  }
+
+  function mountVideoProfileManager() {
+    var api = window.xuperDesktopInfo;
+    if (!api || typeof api.getVideoProfile !== "function") return;
+
+    var PROFILES = [
+      {
+        id: "auto",
+        name: "Automático (Equilibrado)",
+        desc: "D3D11 + MediaFoundation sin forzar GPUs bloqueadas. Recomendado para PCs de gama media."
+      },
+      {
+        id: "nvidia",
+        name: "NVIDIA / Gama Alta (NVDEC)",
+        desc: "Aceleración completa por hardware para tarjetas NVIDIA (GT/GTX/RTX) y videos 1080p/4K/HEVC."
+      },
+      {
+        id: "amd_intel",
+        name: "AMD Radeon / Intel Integrada",
+        desc: "D3D11 estable sin DirectComposition NV12. Evita pantallas negras o verdes en gráficas AMD e Intel."
+      },
+      {
+        id: "opengl",
+        name: "OpenGL Compatibilidad",
+        desc: "Motor OpenGL para PCs o drivers de video antiguos donde Direct3D 11 da pantalla negra."
+      },
+      {
+        id: "low_end",
+        name: "PC Básica / Sin Gráfica (Ligero)",
+        desc: "Decodificación por software y sin animaciones/sombras pesadas. Máxima compatibilidad en PCs humildes."
+      }
+    ];
+
+    // Apply low_end lightweight CSS class immediately on boot if active
+    api.getVideoProfile().then(function (st) {
+      if (st && st.active === "low_end") document.body.classList.add("perf-low-end");
+    }).catch(function () {});
+
+    function findDisplayPanel() {
+      var panels = document.querySelectorAll("#screen-settings .settings-panel");
+      for (var i = 0; i < panels.length; i++) {
+        var t = panels[i].querySelector(".sp-title");
+        if (t && /pantalla|compatibilidad/i.test(t.textContent || "")) return panels[i];
+      }
+      return null;
+    }
+
+    function enhanceDisplayPanel() {
+      var panel = findDisplayPanel();
+      if (!panel || panel.dataset.gpuProfMounted === "1") return;
+      panel.dataset.gpuProfMounted = "1";
+
+      var box = document.createElement("div");
+      box.className = "gpu-prof-box";
+      box.innerHTML =
+        '<div class="gpu-prof-title">Gráfica y Rendimiento de Video (PC)</div>' +
+        '<div class="gpu-prof-sub">Elegí el perfil que mejor se adapte a tu PC (NVIDIA, AMD, Intel o sin tarjeta gráfica). Si algún video sale en negro o con tirones, cambiá de perfil y reiniciá la app.</div>' +
+        '<div class="gpu-prof-grid"></div>' +
+        '<div class="gpu-prof-footer">' +
+          '<div class="gpu-prof-status">Cargando perfil actual...</div>' +
+          '<button type="button" class="gpu-prof-relaunch">Reiniciar ahora para aplicar</button>' +
+        '</div>';
+
+      panel.appendChild(box);
+      var grid = box.querySelector(".gpu-prof-grid");
+      var statusEl = box.querySelector(".gpu-prof-status");
+      var relaunchBtn = box.querySelector(".gpu-prof-relaunch");
+
+      relaunchBtn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        api.relaunchApp().catch(function () {});
+      });
+
+      function renderState(st) {
+        var active = (st && st.active) || "nvidia";
+        var saved = (st && st.saved) || active;
+        grid.innerHTML = "";
+        PROFILES.forEach(function (p) {
+          var card = document.createElement("button");
+          card.type = "button";
+          card.className = "gpu-prof-card" + (p.id === saved ? " is-selected" : "");
+          var badge = p.id === active ? '<span class="gpu-prof-badge">ACTIVO</span>' : (p.id === saved ? '<span class="gpu-prof-badge">ELEGIDO</span>' : "");
+          card.innerHTML =
+            '<div class="gpu-prof-card-head"><span class="gpu-prof-card-name">' + p.name + '</span>' + badge + '</div>' +
+            '<div class="gpu-prof-card-desc">' + p.desc + '</div>';
+          card.addEventListener("click", function (ev) {
+            ev.stopPropagation();
+            api.setVideoProfile({ profile: p.id }).then(function (res) {
+              document.body.classList.toggle("perf-low-end", p.id === "low_end");
+              renderState(res);
+              if (res && res.needsRestart) {
+                statusEl.textContent = "Perfil guardado: " + p.name + ". Reiniciá la app para activar el motor de video.";
+                relaunchBtn.classList.add("is-visible");
+              } else {
+                statusEl.textContent = "Perfil activo: " + p.name + ".";
+                relaunchBtn.classList.remove("is-visible");
+              }
+            }).catch(function () {});
+          });
+          grid.appendChild(card);
+        });
+        var activeObj = PROFILES.find(function (x) { return x.id === active; }) || PROFILES[0];
+        if (saved !== active) {
+          var savedObj = PROFILES.find(function (x) { return x.id === saved; }) || activeObj;
+          statusEl.textContent = "Activo: " + activeObj.name + " · Elegido al reiniciar: " + savedObj.name;
+          relaunchBtn.classList.add("is-visible");
+        } else {
+          statusEl.textContent = "Perfil activo actualmente: " + activeObj.name;
+          relaunchBtn.classList.remove("is-visible");
+        }
+      }
+
+      api.getVideoProfile().then(renderState).catch(function () {});
+    }
+
+    enhanceDisplayPanel();
+    if (typeof MutationObserver !== "undefined") {
+      var settingsEl = document.getElementById("screen-settings");
+      if (settingsEl) {
+        new MutationObserver(function () { enhanceDisplayPanel(); }).observe(settingsEl, { childList: true, subtree: true });
+      }
+    }
+  }
+
   function initDesktopEnhancements() {
     mountDesktopPlayerBar();
     mountFullCatalogBrowser();
+    mountCustomSourcesManager();
+    mountVideoProfileManager();
     fixChannelLogos();
     if (typeof MutationObserver !== "undefined") {
       var logoTimer = null;

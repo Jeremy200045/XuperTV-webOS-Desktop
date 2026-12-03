@@ -12,5 +12,8 @@ contextBridge.exposeInMainWorld("xuperDesktopInfo", Object.freeze({
   getFullscreenState: () => ipcRenderer.invoke("xuper:window:is-fullscreen"),
   getWindowInfo: () => ipcRenderer.invoke("xuper:window:get-info"),
   setWindowSize: payload => ipcRenderer.invoke("xuper:window:set-size", payload),
-  maximizeWindow: () => ipcRenderer.invoke("xuper:window:maximize")
+  maximizeWindow: () => ipcRenderer.invoke("xuper:window:maximize"),
+  getVideoProfile: () => ipcRenderer.invoke("xuper:video-profile:get"),
+  setVideoProfile: payload => ipcRenderer.invoke("xuper:video-profile:set", payload),
+  relaunchApp: () => ipcRenderer.invoke("xuper:app:relaunch")
 }));

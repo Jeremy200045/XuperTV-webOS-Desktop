@@ -373,7 +373,11 @@ function saveLocalCache(m3uText) {
 
 function readLocalCache() {
   try {
-    return fs.readFileSync(getCacheFile(), "utf8");
+    const userCached = fs.readFileSync(getCacheFile(), "utf8");
+    if (userCached && userCached.includes("#EXTINF")) return userCached;
+  } catch (_) {}
+  try {
+    return fs.readFileSync(path.join(__dirname, "catalog-backup", "tigre-argentina.m3u"), "utf8");
   } catch (_) {
     return "";
   }

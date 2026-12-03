@@ -1,13 +1,13 @@
-# XuperTV PC — v1.0.0 (base 3.1.97)
+# Super TV PC — v2.0.0 (base 3.1.97)
 
-Adaptación nativa de escritorio para **Windows** de XuperTV (base oficial `3.1.97`), sin emulador y sin teléfono.
+Adaptación nativa de escritorio para **Windows** (sin emulador y sin teléfono), con tema **Obsidian Azul Eléctrico**, mascota animada de inicio, canales de todos los países con respaldo local y selector de rendimiento/gráfica para todo tipo de PCs.
 
-## Características principales
-- **Modo Fluido automático + 1080p**: adapta streams MPEG-TS a MP4 fragmentado por copia de video (sin recodificar) con reconexión automática y adelanto/retroceso a cualquier minuto (`?start=`).
-- **Aceleración por hardware en Windows**: `D3D11VideoDecoder` + `DirectComposition NV12` y aislamiento de capas GPU para reproducción fluida en PCs de gama media/entrada.
-- **Reproductor unificado para mouse y teclado**: barra única con vista previa al pasar el mouse, `↺ -10s` / `+10s ↻`, selector de velocidad (`0.75×` a `4×`), subtítulos en español (`CC`), volumen, calidad y pantalla completa (`F11` / `F` / doble clic).
-- **Catálogo completo**: explorador integrado para películas, series, animes, infantil y novelas.
-- **TV en Vivo + Argentina (Xuper Tigre)**: incluye categorías de Fútbol Argentina, Deportes TvPlus y los 245 canales de Argentina integrados sin reemplazar tus canales existentes.
+## Novedades en v2.0.0
+- **Nuevo diseño Obsidian Azul Eléctrico + Mascota animada**: pantalla de inicio animada de **Super TV**, menú lateral vertical limpio, buscador con escritura directa por teclado y pantalla de detalle corregida.
+- **Canales de todos los países + Respaldo local en disco**: 42+ categorías (TvPlus, Argentina Tigre, Latinoamérica, España, México, Colombia, Chile, Perú, Uruguay, EE.UU., Brasil, Cine/Series/Deportes/Noticias/Animación/Documentales/Música 24/7) con copias locales automáticas para no perder el catálogo.
+- **Gestor de APIs / Listas M3U propias**: agregá tus propias listas M3U/M3U8, APIs JSON o enlaces directos desde **Configuración → Agregar Addons**.
+- **Perfiles de Gráfica y Rendimiento PC**: elegí entre *Automático*, *NVIDIA (NVDEC)*, *AMD/Intel*, *OpenGL* o *PC Básica / Sin Gráfica (Modo Ligero)* desde **Configuración → Pantalla y compatibilidad**.
+- **Reproducción y seguridad reforzadas**: buffer HLS/MPEG-TS ampliado, barra de carga más rápida, auto-avance de series portado de `v3.1.100`, parche de seguridad en `moviezone.js` (desempaquetador puro sin `new Function`) y bloqueo de orígenes web externos en la API local.
 
 ## Descarga rápida (Windows)
-Descargá el archivo **`XuperTV-PC-v1.0.0-win64.zip`** desde la sección **Releases**, descomprimilo y ejecutá **`INICIAR XUPERTV 3.1.96.bat`**.
+Descargá el archivo **`XuperTV-PC-v2.0.0-win64.zip`** desde la sección **Releases**, descomprimilo y ejecutá **`INICIAR XUPERTV 3.1.96.bat`**.

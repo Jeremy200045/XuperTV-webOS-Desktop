@@ -1,6 +1,42 @@
 "use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const http = require("node:http");
+const https = require("node:https");
+const { URL } = require("node:url");
 const tvplus = require("./tvplus");
 const argentina = require("./tigre-argentina");
+
+const BUNDLED_BACKUP_DIR = path.join(__dirname, "catalog-backup");
+const USER_BACKUP_DIR = path.join(process.env.XUPER_USERDATA_DIR || __dirname, "catalog-backup");
+const USER_CUSTOM_FILE = path.join(process.env.XUPER_USERDATA_DIR || __dirname, "custom-sources.json");
+const BUNDLED_CUSTOM_FILE = path.join(BUNDLED_BACKUP_DIR, "custom-sources.json");
+
+function loadCustomSources() {
+  const files = USER_CUSTOM_FILE === BUNDLED_CUSTOM_FILE ? [BUNDLED_CUSTOM_FILE] : [USER_CUSTOM_FILE, BUNDLED_CUSTOM_FILE];
+  for (const file of files) {
+    try {
+      if (fs.existsSync(file)) {
+        const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+        if (Array.isArray(parsed)) return parsed;
+        if (parsed && Array.isArray(parsed.sources)) return parsed.sources;
+      }
+    } catch (_) {}
+  }
+  return [];
+}
+
+function saveCustomSources(list) {
+  const safe = Array.isArray(list) ? list : [];
+  const payload = JSON.stringify({ updatedAt: Date.now(), sources: safe }, null, 2);
+  const targets = USER_CUSTOM_FILE === BUNDLED_CUSTOM_FILE ? [BUNDLED_CUSTOM_FILE] : [USER_CUSTOM_FILE, BUNDLED_CUSTOM_FILE];
+  for (const file of targets) {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, payload, "utf8");
+    } catch (_) {}
+  }
+}
 
 function makeBadgeDataUri(name) {
   const clean = String(name || "TV").trim();
@@ -100,6 +136,343 @@ const AR_CAT_MAP = [
   { id: "fb_ar_otros", match: "OTROS CANALES", name: "Argentina · Variedades" }
 ];
 
+const IPTV_CAT_MAP = [
+  { id: "fb_iptv_latam", name: "Latinoamérica (Español)", url: "https://iptv-org.github.io/iptv/languages/spa.m3u" },
+  { id: "fb_iptv_es", name: "España · TDT y Nacionales", url: "https://iptv-org.github.io/iptv/countries/es.m3u" },
+  { id: "fb_iptv_mx", name: "México · TV Abierta y Cable", url: "https://iptv-org.github.io/iptv/countries/mx.m3u" },
+  { id: "fb_iptv_co", name: "Colombia · Nacionales", url: "https://iptv-org.github.io/iptv/countries/co.m3u" },
+  { id: "fb_iptv_cl", name: "Chile · Televisión Nacional", url: "https://iptv-org.github.io/iptv/countries/cl.m3u" },
+  { id: "fb_iptv_pe", name: "Perú · Nacionales", url: "https://iptv-org.github.io/iptv/countries/pe.m3u" },
+  { id: "fb_iptv_uy", name: "Uruguay · Nacionales", url: "https://iptv-org.github.io/iptv/countries/uy.m3u" },
+  { id: "fb_iptv_ec", name: "Ecuador · Nacionales", url: "https://iptv-org.github.io/iptv/countries/ec.m3u" },
+  { id: "fb_iptv_ve", name: "Venezuela · Nacionales", url: "https://iptv-org.github.io/iptv/countries/ve.m3u" },
+  { id: "fb_iptv_bo", name: "Bolivia · Nacionales", url: "https://iptv-org.github.io/iptv/countries/bo.m3u" },
+  { id: "fb_iptv_py", name: "Paraguay · Nacionales", url: "https://iptv-org.github.io/iptv/countries/py.m3u" },
+  { id: "fb_iptv_cr", name: "Costa Rica · Nacionales", url: "https://iptv-org.github.io/iptv/countries/cr.m3u" },
+  { id: "fb_iptv_pa", name: "Panamá · Nacionales", url: "https://iptv-org.github.io/iptv/countries/pa.m3u" },
+  { id: "fb_iptv_do", name: "República Dominicana", url: "https://iptv-org.github.io/iptv/countries/do.m3u" },
+  { id: "fb_iptv_pr", name: "Puerto Rico", url: "https://iptv-org.github.io/iptv/countries/pr.m3u" },
+  { id: "fb_iptv_gt", name: "Guatemala", url: "https://iptv-org.github.io/iptv/countries/gt.m3u" },
+  { id: "fb_iptv_hn", name: "Honduras", url: "https://iptv-org.github.io/iptv/countries/hn.m3u" },
+  { id: "fb_iptv_sv", name: "El Salvador", url: "https://iptv-org.github.io/iptv/countries/sv.m3u" },
+  { id: "fb_iptv_ni", name: "Nicaragua", url: "https://iptv-org.github.io/iptv/countries/ni.m3u" },
+  { id: "fb_iptv_us", name: "Estados Unidos", url: "https://iptv-org.github.io/iptv/countries/us.m3u" },
+  { id: "fb_iptv_br", name: "Brasil", url: "https://iptv-org.github.io/iptv/countries/br.m3u" },
+  { id: "fb_iptv_it", name: "Italia", url: "https://iptv-org.github.io/iptv/countries/it.m3u" },
+  { id: "fb_iptv_fr", name: "Francia", url: "https://iptv-org.github.io/iptv/countries/fr.m3u" },
+  { id: "fb_iptv_uk", name: "Reino Unido", url: "https://iptv-org.github.io/iptv/countries/uk.m3u" },
+  { id: "fb_iptv_movies", name: "Cine y Películas 24/7", url: "https://iptv-org.github.io/iptv/categories/movies.m3u" },
+  { id: "fb_iptv_series", name: "Series y Maratones 24/7", url: "https://iptv-org.github.io/iptv/categories/series.m3u" },
+  { id: "fb_iptv_sports", name: "Deportes Internacionales", url: "https://iptv-org.github.io/iptv/categories/sports.m3u" },
+  { id: "fb_iptv_news", name: "Noticias Internacionales", url: "https://iptv-org.github.io/iptv/categories/news.m3u" },
+  { id: "fb_iptv_animation", name: "Animación y Caricaturas 24/7", url: "https://iptv-org.github.io/iptv/categories/animation.m3u" },
+  { id: "fb_iptv_documentary", name: "Documentales y Ciencia", url: "https://iptv-org.github.io/iptv/categories/documentary.m3u" },
+  { id: "fb_iptv_music", name: "Música y Conciertos", url: "https://iptv-org.github.io/iptv/categories/music.m3u" }
+];
+
+function readDiskBackup(id) {
+  const dirs = USER_BACKUP_DIR === BUNDLED_BACKUP_DIR ? [BUNDLED_BACKUP_DIR] : [USER_BACKUP_DIR, BUNDLED_BACKUP_DIR];
+  for (const dir of dirs) {
+    try {
+      const file = path.join(dir, id + ".json");
+      if (fs.existsSync(file)) {
+        const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+        if (parsed && Array.isArray(parsed.channels) && parsed.channels.length) {
+          return parsed.channels;
+        }
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+function writeDiskBackup(id, channels) {
+  if (!Array.isArray(channels) || !channels.length) return;
+  try {
+    fs.mkdirSync(USER_BACKUP_DIR, { recursive: true });
+    fs.writeFileSync(
+      path.join(USER_BACKUP_DIR, id + ".json"),
+      JSON.stringify({ id, updatedAt: Date.now(), count: channels.length, channels })
+    );
+  } catch (_) {}
+}
+
+const IPTV_CACHE_TTL_MS = 15 * 60 * 1000;
+const iptvCache = new Map();
+
+function fetchTextUrl(rawUrl, hops) {
+  const left = typeof hops === "number" ? hops : 4;
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch (e) {
+      return reject(new Error("URL inválida"));
+    }
+    const mod = parsed.protocol === "https:" ? https : http;
+    const req = mod.request(
+      parsed,
+      {
+        method: "GET",
+        rejectUnauthorized: false,
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+          "Accept-Encoding": "identity"
+        }
+      },
+      res => {
+        const st = res.statusCode || 0;
+        if (st >= 300 && st < 400 && res.headers.location && left > 0) {
+          res.resume();
+          try {
+            return fetchTextUrl(new URL(res.headers.location, parsed).toString(), left - 1).then(resolve, reject);
+          } catch (e) {
+            return reject(e);
+          }
+        }
+        if (st < 200 || st >= 300) {
+          res.resume();
+          return reject(new Error("HTTP " + st));
+        }
+        const chunks = [];
+        res.on("data", c => chunks.push(c));
+        res.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+        res.on("error", reject);
+      }
+    );
+    req.on("error", reject);
+    req.setTimeout(10000, () => {
+      req.destroy(new Error("Timeout al descargar lista M3U"));
+    });
+    req.end();
+  });
+}
+
+function parseM3uList(text, spec) {
+  const lines = String(text || "").split(/\r?\n/);
+  const out = [];
+  const seen = new Set();
+  let cur = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    if (line.startsWith("#EXTINF:")) {
+      const comma = line.indexOf(",");
+      const meta = comma > 0 ? line.slice(8, comma) : line.slice(8);
+      const name = (comma > 0 ? line.slice(comma + 1).trim() : "") || "Canal TV";
+      const logoMatch = /tvg-logo="([^"]+)"/i.exec(meta);
+      const groupMatch = /group-title="([^"]+)"/i.exec(meta);
+      const rawLogo = logoMatch ? logoMatch[1].trim() : "";
+      const safeLogo = /^https?:\/\/[^()'"\s]+$/i.test(rawLogo) ? rawLogo : "";
+      cur = {
+        name,
+        logo: safeLogo || makeBadgeDataUri(name),
+        group: groupMatch ? groupMatch[1].trim() : spec.name
+      };
+    } else if (!line.startsWith("#") && /^https?:\/\//i.test(line)) {
+      if (seen.has(line)) {
+        cur = null;
+        continue;
+      }
+      seen.add(line);
+      const info = cur || { name: "Canal " + (out.length + 1), logo: makeBadgeDataUri("TV"), group: spec.name };
+      out.push({
+        channelCode: spec.id + "_" + (out.length + 1),
+        name: info.name,
+        channelNumber: out.length + 1,
+        logo: info.logo,
+        streamUrl: line,
+        category: info.group || spec.name,
+        source: "iptv"
+      });
+      cur = null;
+    }
+  }
+  return out;
+}
+
+function parseJsonApiList(text, spec) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (_) {
+    return null;
+  }
+  const arr = Array.isArray(data)
+    ? data
+    : (data && (Array.isArray(data.channels) ? data.channels
+      : Array.isArray(data.items) ? data.items
+      : Array.isArray(data.list) ? data.list
+      : Array.isArray(data.data) ? data.data
+      : Array.isArray(data.streams) ? data.streams : null));
+  if (!arr || !arr.length) return [];
+  const out = [];
+  const seen = new Set();
+  for (let i = 0; i < arr.length; i++) {
+    const it = arr[i];
+    if (!it || typeof it !== "object") continue;
+    const rawUrl = String(it.streamUrl || it.stream_url || it.url || it.src || it.link || it.m3u8 || "").trim();
+    if (!/^https?:\/\//i.test(rawUrl) || seen.has(rawUrl)) continue;
+    seen.add(rawUrl);
+    const name = String(it.name || it.title || it.channel || ("Canal " + (out.length + 1))).trim();
+    const rawLogo = String(it.logo || it.tvg_logo || it.stream_icon || it.icon || it.image || "").trim();
+    const safeLogo = /^https?:\/\/[^()'"\s]+$/i.test(rawLogo) ? rawLogo : "";
+    out.push({
+      channelCode: spec.id + "_" + (out.length + 1),
+      name,
+      channelNumber: out.length + 1,
+      logo: safeLogo || makeBadgeDataUri(name),
+      streamUrl: rawUrl,
+      category: String(it.category || it.group || spec.name),
+      source: "custom"
+    });
+  }
+  return out;
+}
+
+function parseAnySource(text, spec) {
+  const trimmed = String(text || "").trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    const jsonList = parseJsonApiList(trimmed, spec);
+    if (Array.isArray(jsonList)) return jsonList;
+  }
+  if (trimmed.includes("#EXTINF") || trimmed.startsWith("#EXTM3U")) {
+    // Check if it's a single HLS media/master playlist rather than an IPTV channel list
+    const hasSegments = trimmed.includes("#EXT-X-TARGETDURATION") || trimmed.includes("#EXT-X-STREAM-INF");
+    if (hasSegments) {
+      return [{
+        channelCode: spec.id + "_1",
+        name: spec.name,
+        channelNumber: 1,
+        logo: makeBadgeDataUri(spec.name),
+        streamUrl: spec.url,
+        category: spec.name,
+        source: "custom"
+      }];
+    }
+    return parseM3uList(trimmed, spec);
+  }
+  // Plain list of URLs (one per line)
+  const urls = trimmed.split(/\r?\n/).map(s => s.trim()).filter(s => /^https?:\/\//i.test(s));
+  if (urls.length) {
+    return urls.map((u, idx) => ({
+      channelCode: spec.id + "_" + (idx + 1),
+      name: urls.length === 1 ? spec.name : (spec.name + " #" + (idx + 1)),
+      channelNumber: idx + 1,
+      logo: makeBadgeDataUri(spec.name),
+      streamUrl: u,
+      category: spec.name,
+      source: "custom"
+    }));
+  }
+  return [];
+}
+
+function getCustomSourceChannels(spec) {
+  const cached = iptvCache.get(spec.id);
+  if (cached && Date.now() - cached.at < IPTV_CACHE_TTL_MS && Array.isArray(cached.channels) && cached.channels.length) {
+    return Promise.resolve(cached.channels);
+  }
+  // Direct non-playlist stream URL (.ts / .mp4) -> no need to download body
+  if (/\.(?:ts|mp4|mkv|webm)(?:$|[?#])/i.test(spec.url)) {
+    const single = [{
+      channelCode: spec.id + "_1",
+      name: spec.name,
+      channelNumber: 1,
+      logo: makeBadgeDataUri(spec.name),
+      streamUrl: spec.url,
+      category: spec.name,
+      source: "custom"
+    }];
+    iptvCache.set(spec.id, { at: Date.now(), channels: single });
+    writeDiskBackup(spec.id, single);
+    return Promise.resolve(single);
+  }
+  return fetchTextUrl(spec.url)
+    .then(text => {
+      const channels = parseAnySource(text, spec);
+      if (channels.length) {
+        iptvCache.set(spec.id, { at: Date.now(), channels });
+        writeDiskBackup(spec.id, channels);
+        return channels;
+      }
+      const backup = readDiskBackup(spec.id);
+      if (backup) {
+        iptvCache.set(spec.id, { at: Date.now(), channels: backup });
+        return backup;
+      }
+      return [];
+    })
+    .catch(err => {
+      const backup = readDiskBackup(spec.id);
+      if (backup) {
+        iptvCache.set(spec.id, { at: Date.now(), channels: backup });
+        return backup;
+      }
+      throw err;
+    });
+}
+
+async function addCustomSource(name, rawUrl) {
+  const cleanUrl = String(rawUrl || "").trim();
+  if (!/^https?:\/\//i.test(cleanUrl)) {
+    throw new Error("La URL debe empezar con http:// o https://");
+  }
+  const cleanName = String(name || "").trim() || "Mi Lista";
+  const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 20) || "lista";
+  const id = "fb_custom_" + slug + "_" + Date.now().toString(36);
+  const spec = { id, name: cleanName, url: cleanUrl, addedAt: Date.now(), count: 0 };
+  const channels = await getCustomSourceChannels(spec);
+  if (!channels.length) {
+    throw new Error("No se encontraron canales válidos en esa URL (soporta M3U/M3U8, API JSON o enlace de stream directo).");
+  }
+  spec.count = channels.length;
+  const list = loadCustomSources().filter(s => s && s.url !== cleanUrl);
+  list.unshift(spec);
+  saveCustomSources(list);
+  return { source: spec, count: channels.length };
+}
+
+function removeCustomSource(id) {
+  const target = String(id || "").trim();
+  const list = loadCustomSources();
+  const next = list.filter(s => s && s.id !== target);
+  saveCustomSources(next);
+  iptvCache.delete(target);
+  return next;
+}
+
+function getIptvChannels(spec) {
+  const cached = iptvCache.get(spec.id);
+  if (cached && Date.now() - cached.at < IPTV_CACHE_TTL_MS && Array.isArray(cached.channels) && cached.channels.length) {
+    return Promise.resolve(cached.channels);
+  }
+  return fetchTextUrl(spec.url)
+    .then(text => {
+      const channels = parseM3uList(text, spec);
+      if (channels.length) {
+        iptvCache.set(spec.id, { at: Date.now(), channels });
+        writeDiskBackup(spec.id, channels);
+        return channels;
+      }
+      const backup = readDiskBackup(spec.id);
+      if (backup) {
+        iptvCache.set(spec.id, { at: Date.now(), channels: backup });
+        return backup;
+      }
+      return [];
+    })
+    .catch(err => {
+      const backup = readDiskBackup(spec.id);
+      if (backup) {
+        iptvCache.set(spec.id, { at: Date.now(), channels: backup });
+        return backup;
+      }
+      throw err;
+    });
+}
+
 function tvplusChannels() {
   const list = Array.isArray(tvplus.channels) ? tvplus.channels : [];
   return list.map((ch, idx) => ({
@@ -145,6 +518,12 @@ function getCategories(cb) {
     { id: CAT_AR_TIGRE_ALL, name: "Argentina · Xuper Tigre (Todos)", code: CAT_AR_TIGRE_ALL },
     { id: CAT_TVPLUS, name: "Deportes en Vivo (TvPlus)", code: CAT_TVPLUS }
   ];
+  const customList = loadCustomSources();
+  for (const cs of customList) {
+    if (cs && cs.id && cs.name) {
+      cats.push({ id: cs.id, name: "★ " + cs.name, code: cs.id, isCustom: true });
+    }
+  }
   argentina.getArgentinaChannels(false, false)
     .then(data => {
       const present = new Set((data && data.categories || []).map(c => c.name));
@@ -153,15 +532,45 @@ function getCategories(cb) {
           cats.push({ id: spec.id, name: spec.name, code: spec.id });
         }
       }
+      for (const spec of IPTV_CAT_MAP) {
+        cats.push({ id: spec.id, name: spec.name, code: spec.id });
+      }
       cb(null, cats);
     })
-    .catch(() => cb(null, cats));
+    .catch(() => {
+      for (const spec of IPTV_CAT_MAP) {
+        cats.push({ id: spec.id, name: spec.name, code: spec.id });
+      }
+      cb(null, cats);
+    });
 }
 
 function getChannels(columnId, pageNum, pageSize, cb) {
   const col = String(columnId || CAT_ALL);
   const page = Math.max(1, parseInt(pageNum, 10) || 1);
   const size = Math.max(10, Math.min(100, parseInt(pageSize, 10) || 40));
+
+  const customSpec = loadCustomSources().find(s => s && s.id === col);
+  if (customSpec) {
+    return getCustomSourceChannels(customSpec)
+      .then(list => {
+        const start = (page - 1) * size;
+        const slice = list.slice(start, start + size);
+        cb(null, slice, start + slice.length < list.length);
+      })
+      .catch(err => cb(err, [], false));
+  }
+
+  const iptvSpec = IPTV_CAT_MAP.find(s => s.id === col);
+  if (iptvSpec) {
+    return getIptvChannels(iptvSpec)
+      .then(list => {
+        const start = (page - 1) * size;
+        const slice = list.slice(start, start + size);
+        cb(null, slice, start + slice.length < list.length);
+      })
+      .catch(err => cb(err, [], false));
+  }
 
   const sports = tvplusChannels();
   if (col === CAT_TVPLUS) {
@@ -214,5 +623,8 @@ module.exports = {
   getCategories,
   getChannels,
   getAllArgentinaChannels,
-  getRawArgentina: argentina.getArgentinaChannels
+  getRawArgentina: argentina.getArgentinaChannels,
+  listCustomSources: loadCustomSources,
+  addCustomSource,
+  removeCustomSource
 };

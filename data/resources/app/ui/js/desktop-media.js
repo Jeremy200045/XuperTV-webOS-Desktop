@@ -93,44 +93,43 @@
         enableWorker: true,
         lowLatencyMode: false,
         capLevelToPlayerSize: false,
-        abrEwmaDefaultEstimate: 50000000,
+        abrEwmaDefaultEstimate: 6000000,
         startFragPrefetch: true,
         startLevel: -1,
-        liveSyncDurationCount: 3,
-        liveMaxLatencyDurationCount: 8,
-        maxBufferLength: 30,
-        maxMaxBufferLength: 60,
-        backBufferLength: 15,
-        frontBufferFlushThreshold: 30,
-        maxBufferHole: 1.0,
-        nudgeOffset: 0.2,
-        nudgeMaxRetry: 10,
-        highBufferWatchdogPeriod: 1,
-        maxStarvationDelay: 2,
+        liveSyncDurationCount: 4,
+        liveMaxLatencyDurationCount: 12,
+        maxBufferLength: 60,
+        maxMaxBufferLength: 120,
+        backBufferLength: 30,
+        frontBufferFlushThreshold: 90,
+        maxBufferHole: 1.5,
+        nudgeOffset: 0.15,
+        nudgeMaxRetry: 12,
+        highBufferWatchdogPeriod: 2,
+        maxStarvationDelay: 4,
         maxFragLookUpTolerance: 0.25,
-        manifestLoadingTimeOut: 12000,
-        levelLoadingTimeOut: 12000,
-        fragLoadingTimeOut: 15000
+        manifestLoadingTimeOut: 15000,
+        manifestLoadingMaxRetry: 6,
+        levelLoadingTimeOut: 15000,
+        levelLoadingMaxRetry: 6,
+        fragLoadingTimeOut: 20000,
+        fragLoadingMaxRetry: 8,
+        fragLoadingRetryDelay: 500
       });
       var netRetries = 0;
       var mediaRetries = 0;
       remember(video, { kind: "hls", instance: hls });
       hls.on(window.Hls.Events.ERROR, function (event, data) {
         if (!data) return;
-        // Auto-unstuck non-fatal bufferStalledError after seeking across PTS gaps
+        // Auto-unstuck non-fatal bufferStalledError ONLY when there is a real forward PTS gap
         if (!data.fatal && data.details === "bufferStalledError" && !video.paused) {
           try {
             var cur = video.currentTime || 0;
             if (video.buffered && video.buffered.length) {
               for (var bi = 0; bi < video.buffered.length; bi++) {
-                var bs = video.buffered.start(bi), be = video.buffered.end(bi);
-                if (bs > cur && bs - cur < 3.0) {
+                var bs = video.buffered.start(bi);
+                if (bs > cur + 0.1 && bs - cur < 4.0) {
                   video.currentTime = bs + 0.05;
-                  play(video);
-                  return;
-                }
-                if (cur >= bs && cur < be - 0.3) {
-                  video.currentTime = cur + 0.15;
                   play(video);
                   return;
                 }
@@ -140,11 +139,11 @@
           return;
         }
         if (!data.fatal) return;
-        if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && netRetries < 4) {
+        if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && netRetries < 8) {
           netRetries++;
           try { hls.startLoad(); return; } catch (e) {}
         }
-        if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 3) {
+        if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 5) {
           mediaRetries++;
           try { hls.recoverMediaError(); return; } catch (e) {}
         }
@@ -198,11 +197,11 @@
       }, {
         enableWorker: true,
         enableStashBuffer: true,
-        stashInitialSize: tsIsLive ? 256 : 512,
+        stashInitialSize: tsIsLive ? 512 : 1024,
         lazyLoad: !tsIsLive,
-        liveBufferLatencyChasing: tsIsLive,
-        liveBufferLatencyMaxLatency: 4,
-        liveBufferLatencyMinRemain: 0.6
+        liveBufferLatencyChasing: false,
+        liveBufferLatencyMaxLatency: 12,
+        liveBufferLatencyMinRemain: 3.0
       });
       remember(video, { kind: "mpegts", instance: tsPlayer });
       tsPlayer.on(window.mpegts.Events.ERROR, function (type, detail, info) {

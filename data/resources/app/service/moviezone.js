@@ -105,16 +105,67 @@ function fetchJson(targetUrl, extraHeaders, cb) {
   });
 }
 
+function readJsSingleQuoted(str, startIdx) {
+  if (str[startIdx] !== "'") return null;
+  var out = "", i = startIdx + 1;
+  while (i < str.length) {
+    var ch = str[i];
+    if (ch === "\\") {
+      if (i + 1 >= str.length) return null;
+      var nx = str[i + 1];
+      if (nx === "n") out += "\n";
+      else if (nx === "r") out += "\r";
+      else if (nx === "t") out += "\t";
+      else out += nx;
+      i += 2;
+    } else if (ch === "'") {
+      return { value: out, end: i + 1 };
+    } else {
+      out += ch;
+      i++;
+    }
+  }
+  return null;
+}
+
+function encodeBaseN(c, a) {
+  var prefix = c < a ? "" : encodeBaseN(parseInt(c / a, 10), a);
+  var rem = c % a;
+  return prefix + (rem > 35 ? String.fromCharCode(rem + 29) : rem.toString(36));
+}
+
 function unpackDeanEdwards(html) {
   if (!html) return null;
-  var m = html.match(/eval\(function\(p,a,c,k,e,d\)[\s\S]+?\.split\('\|'\)\)\)/);
-  if (!m) return null;
-  try {
-    var src = m[0].replace(/^eval/, "return ");
-    return new Function(src)();
-  } catch (_) {
-    return null;
+  var marker = /eval\(function\(p,a,c,k,e,[dr]\)/g;
+  var match;
+  while ((match = marker.exec(html)) !== null) {
+    try {
+      var argsStart = html.indexOf("}('", match.index);
+      if (argsStart < 0 || argsStart - match.index > 600) continue;
+      var pRes = readJsSingleQuoted(html, argsStart + 2);
+      if (!pRes) continue;
+      var rest = html.slice(pRes.end, pRes.end + 40);
+      var numMatch = /^\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*/.exec(rest);
+      if (!numMatch) continue;
+      var a = parseInt(numMatch[1], 10);
+      var c = parseInt(numMatch[2], 10);
+      if (!Number.isFinite(a) || a < 2 || a > 62 || !Number.isFinite(c) || c < 0 || c > 20000) continue;
+      var kStart = pRes.end + numMatch[0].length;
+      var kRes = readJsSingleQuoted(html, kStart);
+      if (!kRes) continue;
+      if (!/^\.split\('\|'\)/.test(html.slice(kRes.end, kRes.end + 20))) continue;
+      var dict = kRes.value.split("|");
+      var p = pRes.value;
+      while (c--) {
+        if (dict[c]) {
+          var token = encodeBaseN(c, a);
+          p = p.replace(new RegExp("\\b" + token + "\\b", "g"), dict[c]);
+        }
+      }
+      return p;
+    } catch (_) {}
   }
+  return null;
 }
 
 function extractSubtitles(js) {
