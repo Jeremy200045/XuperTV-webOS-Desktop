@@ -1,0 +1,21 @@
+# Dependencies & runtime binaries (distribute via GitHub Releases ZIP)
+node_modules/
+data/resources/app/node_modules/
+data/resources/app/service/node_modules/
+data/*.exe
+data/*.dll
+data/*.pak
+data/*.bin
+data/*.dat
+data/*.json
+data/LICENSE*
+data/LICENSES*
+data/version
+data/locales/
+
+# Logs, caches, and build archives
+*.log
+*.zip
+*.tmp
+.DS_Store
+Thumbs.db
