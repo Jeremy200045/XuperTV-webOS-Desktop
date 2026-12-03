@@ -487,15 +487,30 @@ function resolve(contentId, seriesId, opt, cb) {
             if (e2 || !html) return tryIndex(idx + 1);
             var unpacked = unpackDeanEdwards(html);
             var sourceText = unpacked || html;
-            var m = sourceText.match(/file:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/);
+            var m = sourceText.match(/file:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/) ||
+                    sourceText.match(/["'](https?:\/\/[^"'\s]+\.m3u8(?:\?[^"'\s]*)?)["']/i);
+            var refOrigin = "https://vimeos.net/";
+            try { var pu = urlmod.parse(vimeosUrl); if (pu && pu.protocol && pu.host) refOrigin = pu.protocol + "//" + pu.host + "/"; } catch (_) {}
             if (m && m[1]) {
               return cb(null, {
-                url: m[1],
+                url: m[1].replace(/\\\//g, "/"),
                 mime: "application/vnd.apple.mpegurl",
-                headers: { Referer: "https://vimeos.net/", "User-Agent": USER_AGENT },
+                headers: { Referer: refOrigin, "User-Agent": USER_AGENT },
                 subtitles: extractSubtitles(sourceText),
                 duration: 0,
                 isHls: true,
+                source: "moviezone"
+              });
+            }
+            var mp4m = sourceText.match(/file:\s*["'](https?:\/\/[^"']+\.mp4[^"']*)["']/i);
+            if (mp4m && mp4m[1]) {
+              return cb(null, {
+                url: mp4m[1].replace(/\\\//g, "/"),
+                mime: "video/mp4",
+                headers: { Referer: refOrigin, "User-Agent": USER_AGENT },
+                subtitles: extractSubtitles(sourceText),
+                duration: 0,
+                isHls: false,
                 source: "moviezone"
               });
             }
@@ -509,7 +524,7 @@ function resolve(contentId, seriesId, opt, cb) {
             if (im && im[1]) return extractFromVimeos(im[1]);
             tryIndex(idx + 1);
           });
-        } else if (u.indexOf("vimeos.net") !== -1) {
+        } else if (/^https?:\/\//i.test(u)) {
           extractFromVimeos(u);
         } else {
           tryIndex(idx + 1);
