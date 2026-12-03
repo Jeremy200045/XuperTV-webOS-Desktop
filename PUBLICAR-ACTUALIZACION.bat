@@ -14,7 +14,8 @@ powershell -NoProfile -Command "$p='data\resources\app\package.json'; $j=Get-Con
 git add .
 git commit -m "release: v%NEWVER% - %MSG%"
 git tag -f -a "v%NEWVER%" -m "XuperTV PC v%NEWVER% - %MSG%"
-git push origin main --tags
+git push origin main
+git push -f origin "v%NEWVER%"
 
 set ZIPOUT=%USERPROFILE%\Desktop\XuperTV-PC-v%NEWVER%-win64.zip
 if exist "%ZIPOUT%" del /f /q "%ZIPOUT%"
