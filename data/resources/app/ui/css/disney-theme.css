@@ -738,6 +738,15 @@ body.theme-sapphire .home-tabs .tab-item.is-focused .tab-icon {
   right: auto;
 }
 
+/* "Categorías de TV" ocupa toda la pantalla (z-index 95): mientras está abierta se
+   ocultan el menú lateral y los botones flotantes del inicio, que van por encima. */
+body:has(#player-categories.is-active) #screen-home .home-tabs,
+body:has(#player-categories.is-active) #screen-home .dvr-theme-wrap,
+body:has(#player-categories.is-active) #screen-home .dvr-open-btn,
+body:has(#player-categories.is-active) #screen-home .desktop-catalog-fab {
+  display: none !important;
+}
+
 /* 4. Unified Luxury Bento Hero + All Sections (Películas, Series, Anime, Kids, Novelas) */
 .bento {
   border-radius: 20px !important;
