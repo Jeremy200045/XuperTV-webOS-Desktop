@@ -81,6 +81,9 @@
   Element.prototype.setAttribute = function (name, val) {
     if ((this instanceof HTMLMediaElement || this instanceof HTMLSourceElement) && String(name).toLowerCase() === "src") {
       val = stripWebOsMediaOption(val);
+      if (window.__xtFixVideoActive && val && /^http:\/\/127\.0\.0\.1:8795\/s\//i.test(val) && !/[?&]h264=1(?:&|$)/i.test(val)) {
+        val += (val.indexOf("?") >= 0 ? "&" : "?") + "h264=1";
+      }
     }
     return origSetAttr.call(this, name, val);
   };
@@ -98,8 +101,26 @@
           return srcDesc.set.call(this, raw);
         }
         var str = stripWebOsMediaOption(raw);
+        if (str && /:8795\/(?:[st]\/|fix\?)/.test(str)) {
+          try {
+            var uSan = new URL(str);
+            var stVal = Number(uSan.searchParams.get("start") || 0);
+            var totEl = document.getElementById("vod-time-total");
+            var totM = String(totEl && totEl.textContent || "").trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+            var totSec = totM ? (totM[3] != null ? (Number(totM[1]) * 3600 + Number(totM[2]) * 60 + Number(totM[3])) : (Number(totM[1]) * 60 + Number(totM[2]))) : 0;
+            if (stVal > 0 && ((totSec > 180 && stVal >= totSec - 15) || stVal > 21600)) {
+              uSan.searchParams.delete("start");
+              str = uSan.toString();
+            }
+          } catch (_) {}
+        }
+        if (window.__xtFixVideoActive && str && /^http:\/\/127\.0\.0\.1:8795\/s\//i.test(str) && !/[?&]h264=1(?:&|$)/i.test(str)) {
+          str += (str.indexOf("?") >= 0 ? "&" : "?") + "h264=1";
+        }
         this.__xtRawSrc = str;
         if (!str) {
+          var sp = document.getElementById("screen-player");
+          if (!sp || !sp.classList.contains("is-active")) window.__xtFixVideoActive = false;
           this.__xtPendingUrl = "";
           if (window.XuperDesktopMedia) window.XuperDesktopMedia.stop(this);
           return srcDesc.set.call(this, "");

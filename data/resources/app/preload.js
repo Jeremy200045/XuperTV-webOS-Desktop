@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("xuperDesktopInfo", Object.freeze({
   platform: "windows",
+  serviceUrl: ipcRenderer.sendSync("xuper:service-url"),
   appVersion: "3.1.96",
   baseXuperVersion: "3.1.96",
   discoverDlnaDevices: () => ipcRenderer.invoke("xuper:dlna:discover"),

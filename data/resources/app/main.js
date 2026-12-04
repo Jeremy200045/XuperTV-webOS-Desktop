@@ -3,6 +3,7 @@ const { app, BrowserWindow, dialog, shell, ipcMain, screen } = require("electron
 const path = require("node:path");
 const fs = require("node:fs");
 const http = require("node:http");
+const crypto = require("node:crypto");
 
 const VALID_VIDEO_PROFILES = ["auto", "nvidia", "amd_intel", "opengl", "low_end"];
 const gpuProfilePath = path.join(app.getPath("userData"), "gpu-profile.json");
@@ -26,10 +27,9 @@ function writeVideoProfile(profile) {
 const activeVideoProfile = readVideoProfile();
 if (activeVideoProfile === "nvidia") {
   app.commandLine.appendSwitch("use-angle", "d3d11");
-  app.commandLine.appendSwitch("ignore-gpu-blocklist");
   app.commandLine.appendSwitch("enable-gpu-compositing");
   app.commandLine.appendSwitch("enable-accelerated-video-decode");
-  app.commandLine.appendSwitch("enable-features", "D3D11VideoDecoder,MediaFoundationVideoDecoder,DirectCompositionUseNV12DecodeSwapChain,UseMultiPlaneFormatForHardwareVideo");
+  app.commandLine.appendSwitch("enable-features", "D3D11VideoDecoder");
 } else if (activeVideoProfile === "amd_intel") {
   app.commandLine.appendSwitch("use-angle", "d3d11");
   app.commandLine.appendSwitch("enable-gpu-compositing");
@@ -100,6 +100,10 @@ else {
   process.env.XUPER_USERDATA_DIR = userDataDir;
   process.env.XUPER_SERVICE_PORT = process.env.XUPER_SERVICE_PORT || "8915";
   process.env.XUPER_RELAY_PORT = process.env.XUPER_RELAY_PORT || "8795";
+  // Clave nueva en cada arranque: sin ella la API local rechaza cualquier petición.
+  const apiToken = crypto.randomBytes(32).toString("hex");
+  process.env.XUPER_API_TOKEN = apiToken;
+  const serviceUrl = "http://127.0.0.1:" + process.env.XUPER_SERVICE_PORT + "/" + apiToken;
   if (!process.env.XUPER_FFMPEG_PATH) {
     try {
       const ffmpegPath = require("ffmpeg-static");
@@ -113,7 +117,7 @@ else {
     const started = Date.now();
     return new Promise((resolve, reject) => {
       function check() {
-        const req = http.get("http://127.0.0.1:" + process.env.XUPER_SERVICE_PORT + "/ping?q=%7B%7D", res => {
+        const req = http.get(serviceUrl + "/ping?q=%7B%7D", res => {
           let body = "";
           res.setEncoding("utf8");
           res.on("data", chunk => (body += chunk));
@@ -233,6 +237,9 @@ else {
     try {
       const ffmpegPath = process.env.XUPER_FFMPEG_PATH || "";
       dlnaController = new (require("./desktop-dlna"))({ log, ffmpegPath });
+      ipcMain.on("xuper:service-url", event => {
+        event.returnValue = mainWindow && event.sender === mainWindow.webContents ? serviceUrl : "";
+      });
       ipcMain.handle("xuper:dlna:discover", async event => {
         if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("No autorizado");
         return dlnaController.discover();

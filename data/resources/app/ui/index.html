@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="css/clean.css?v=3.1.97">
 <link rel="stylesheet" href="css/settings-3196.css?v=3.1.97">
 <link rel="stylesheet" href="css/desktop-patches.css">
+<link rel="stylesheet" href="css/disney-theme.css?v=1">
 <!-- webOS 1.0-3.5 polyfills for legacy WebKit / Chromium -->
 <script>
 if (typeof Symbol === 'undefined') {
@@ -307,12 +308,15 @@ if (!Array.prototype.findIndex) {
       <div class="next-episode-loading" id="next-episode-loading">
         <div class="next-episode-loading-text">El siguiente capítulo se está<br>cargando...</div>
       </div>
-      <div class="player-status" id="player-status"></div>
+      <div class="player-center-stack" id="player-center-stack">
+        <div class="player-osd-icon" id="player-osd-icon"></div>
+        <div class="player-status" id="player-status"></div>
+      </div>
       <!-- Large, temporary hint shown when playback runs in Modo Fluido. -->
       <div class="player-mode-hint" id="player-mode-hint"></div>
-      <div class="player-osd-icon" id="player-osd-icon"></div>
     </div>
     <div class="desktop-player-tools" aria-label="Controles de escritorio">
+      <button type="button" id="desktop-fix-video" class="desktop-tool-button desktop-tool-secondary" title="Reinicio limpio (Hard Reset) en H.264 compatible conservando el segundo actual">🔧 Reparar vídeo</button>
       <button type="button" id="desktop-aspect" class="desktop-tool-button desktop-tool-secondary" title="Cambiar el formato de imagen">▣ Formato: Pantalla completa</button>
       <button type="button" id="desktop-cast-open" class="desktop-tool-button focusable" title="Transmitir a un televisor DLNA/UPnP">▣ Transmitir</button>
       <button type="button" id="desktop-fullscreen" class="desktop-tool-button focusable" title="Pantalla completa (F11 o F)">⛶ Pantalla completa</button>

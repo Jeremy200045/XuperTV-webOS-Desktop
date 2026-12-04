@@ -19,3 +19,5 @@ data/locales/
 *.tmp
 .DS_Store
 Thumbs.db
+
+PUBLICAR-ACTUALIZACION.bat
