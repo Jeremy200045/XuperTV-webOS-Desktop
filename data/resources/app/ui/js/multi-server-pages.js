@@ -19,6 +19,15 @@
   var STORAGE_ADDON_URL = "super_tv_custom_addon_url";
   var STORAGE_ACTIVE_ID = "super_tv_active_server_id";
 
+  function escapeHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function normalizeServer(raw) {
     var s = String(raw || "").trim();
     if (!s) return "";

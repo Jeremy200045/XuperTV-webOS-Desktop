@@ -346,7 +346,7 @@
         if (Array.isArray(c.extraRequired) && c.extraRequired.length) return false;
         if (Array.isArray(c.extra) && c.extra.some(function (ex) { return ex && ex.isRequired; })) return false;
         return true;
-      }).slice(0, 8);
+      }).slice(0, 18);
 
       var catalogHostBase = base;
       if (!usable.length) {
