@@ -1,4 +1,4 @@
-# Super TV PC Edition — v2.6.0
+# Super TV PC Edition — v2.6.1
 
 [![Release](https://img.shields.io/github/v/release/Jeremy200045/XuperTV-webOS-Desktop?label=Versi%C3%B3n&color=e50914)](https://github.com/Jeremy200045/XuperTV-webOS-Desktop/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Jeremy200045/XuperTV-webOS-Desktop/total?label=Descargas&color=2ea44f)](https://github.com/Jeremy200045/XuperTV-webOS-Desktop/releases)
@@ -28,12 +28,12 @@ Cliente de escritorio multiplataforma para **Windows**, **Linux** y **macOS** (s
 - **Control parental (+18), Ver en mi TV (LAN) y navegación táctil:** sección de adultos oculta por defecto, acceso rápido a Smart TV por red Wi-Fi, botón global `← Volver` y tutorial visual de bienvenida.
 
 ## Descargas (Releases)
-Descarga el paquete correspondiente desde la sección **[Releases](https://github.com/Jeremy200045/XuperTV-webOS-Desktop/releases/latest)** (`v2.6.0`):
-- **Windows (64-bit):** `XuperTV-PC-v2.6.0-win64.zip` → descomprimir y ejecutar `INICIAR XUPERTV 3.1.96.bat`.
-- **Windows Bajos Recursos / Sin Tarjeta de Video (si escuchas audio pero el video se ve negro):** `XuperTV-PC-v2.6.0-win64-SinGPU-BajoRecursos.zip` → descomprimir y ejecutar `INICIAR XUPERTV (SIN GPU - BAJOS RECURSOS).bat`.
-- **Linux (x64):** `XuperTV-PC-v2.6.0-linux-x64.zip` → descomprimir y ejecutar `./INICIAR-SUPER-TV.sh`.
-- **macOS Apple Silicon (M1/M2/M3/M4):** `XuperTV-PC-v2.6.0-macos-arm64.zip` → descomprimir y abrir `INICIAR-SUPER-TV.command`.
-- **macOS Intel (x64):** `XuperTV-PC-v2.6.0-macos-x64.zip` → descomprimir y abrir `INICIAR-SUPER-TV.command`.
+Descarga el paquete correspondiente desde la sección **[Releases](https://github.com/Jeremy200045/XuperTV-webOS-Desktop/releases/latest)** (`v2.6.1`):
+- **Windows (64-bit):** `XuperTV-PC-v2.6.1-win64.zip` → descomprimir y ejecutar `INICIAR XUPERTV 3.1.96.bat`.
+- **Windows Bajos Recursos / Sin Tarjeta de Video (si escuchas audio pero el video se ve negro):** `XuperTV-PC-v2.6.1-win64-SinGPU-BajoRecursos.zip` → descomprimir y ejecutar `INICIAR XUPERTV (SIN GPU - BAJOS RECURSOS).bat`.
+- **Linux (x64):** `XuperTV-PC-v2.6.1-linux-x64.zip` → descomprimir y ejecutar `./INICIAR-SUPER-TV.sh`.
+- **macOS Apple Silicon (M1/M2/M3/M4):** `XuperTV-PC-v2.6.1-macos-arm64.zip` → descomprimir y abrir `INICIAR-SUPER-TV.command`.
+- **macOS Intel (x64):** `XuperTV-PC-v2.6.1-macos-x64.zip` → descomprimir y abrir `INICIAR-SUPER-TV.command`.
 
 ## Licencias, Atribución y Cumplimiento
 - **Licencia del código original:** [MIT License](./LICENSE) (ver sección de alcance y exclusiones).
