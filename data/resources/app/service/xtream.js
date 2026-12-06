@@ -808,8 +808,8 @@ function play(params, done) {
   var pEnc = encodeURIComponent(password);
   var idEnc = encodeURIComponent(streamId);
   var candidates = [];
-  function hlsTimeout() { return 16000; }
-  function tsTimeout() { return 8000; }
+  function hlsTimeout() { return 25000; }
+  function tsTimeout() { return 15000; }
   if (/^https?:\/\//i.test(directSource)) {
     var directExt = "";
     try {

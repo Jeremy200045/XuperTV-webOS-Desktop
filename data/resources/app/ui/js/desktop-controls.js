@@ -2206,15 +2206,27 @@
           '<button type="button" id="dvr-xtream-cfg-btn" class="dvr-country" style="display:none;cursor:pointer">⚙️ Servidor</button>' +
           '<button type="button" id="dvr-go" class="dvr-go">Buscar</button>' +
         '</div>' +
-        '<div id="dvr-xtream-cfg" class="dvr-xtream-cfg" style="display:none">' +
-          '<textarea id="dvr-xt-link" class="dvr-search" style="flex:1 1 100%;min-width:320px;min-height:84px;resize:vertical" placeholder="Pega un enlace Xtream/M3U o el texto completo de una lista M3U (#EXTM3U…)"></textarea>' +
-          '<button type="button" id="dvr-xt-link-save" class="dvr-go">Guardar fuente</button>' +
-          '<button type="button" id="dvr-xt-clear" class="dvr-country" style="cursor:pointer">Borrar guardado</button>' +
-          '<input type="text" id="dvr-xt-name" class="dvr-search" placeholder="Nombre (ej. Mi TV)">' +
-          '<input type="text" id="dvr-xt-server" class="dvr-search" placeholder="Servidor (ej. http://servidor.com:8080)">' +
-          '<input type="text" id="dvr-xt-user" class="dvr-search" placeholder="Usuario">' +
-          '<input type="password" id="dvr-xt-pass" class="dvr-search" placeholder="Contraseña">' +
-          '<button type="button" id="dvr-xt-save" class="dvr-go">Conectar</button>' +
+        '<div id="dvr-xtream-cfg" class="dvr-xtream-cfg" style="display:none;flex-direction:column;gap:12px;">' +
+          '<div style="width:100%;padding:12px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.09);display:flex;flex-direction:column;gap:8px;">' +
+            '<div style="font-size:12px;font-weight:700;color:#cbd5e1;letter-spacing:.3px;">1. PEGAR ENLACE XTREAM O LISTA M3U</div>' +
+            '<textarea id="dvr-xt-link" class="dvr-search" style="width:100%;min-height:70px;resize:vertical;box-sizing:border-box;" placeholder="Pega un enlace Xtream/M3U o el texto completo de una lista M3U (#EXTM3U…)"></textarea>' +
+            '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">' +
+              '<button type="button" id="dvr-xt-clear" class="dvr-country" style="cursor:pointer;">Borrar guardado</button>' +
+              '<button type="button" id="dvr-xt-link-save" class="dvr-go">Guardar fuente</button>' +
+            '</div>' +
+          '</div>' +
+          '<div style="width:100%;padding:12px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.09);display:flex;flex-direction:column;gap:8px;">' +
+            '<div style="font-size:12px;font-weight:700;color:#cbd5e1;letter-spacing:.3px;">2. CONEXIÓN MANUAL SERVIDOR XTREAM</div>' +
+            '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">' +
+              '<input type="text" id="dvr-xt-name" class="dvr-search" style="width:100%;box-sizing:border-box;" placeholder="Nombre (ej. Mi TV)">' +
+              '<input type="text" id="dvr-xt-server" class="dvr-search" style="width:100%;box-sizing:border-box;" placeholder="Servidor (ej. http://servidor.com:8080)">' +
+              '<input type="text" id="dvr-xt-user" class="dvr-search" style="width:100%;box-sizing:border-box;" placeholder="Usuario">' +
+              '<input type="password" id="dvr-xt-pass" class="dvr-search" style="width:100%;box-sizing:border-box;" placeholder="Contraseña">' +
+            '</div>' +
+            '<div style="display:flex;justify-content:flex-end;">' +
+              '<button type="button" id="dvr-xt-save" class="dvr-go" style="min-width:140px;">Conectar</button>' +
+            '</div>' +
+          '</div>' +
         '</div>' +
         '<div class="dvr-status" id="dvr-status">Listo</div>' +
         '<div class="dvr-body" id="dvr-body"></div>' +
