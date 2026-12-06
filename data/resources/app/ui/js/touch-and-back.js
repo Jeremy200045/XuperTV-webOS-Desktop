@@ -277,7 +277,7 @@
   }
 
   document.addEventListener("click", function (ev) {
-    var srchBtn = ev.target && ev.target.closest ? ev.target.closest(".live-fast .f-srch, .pc-search") : null;
+    var srchBtn = ev.target && ev.target.closest ? ev.target.closest('.live-fast .f-srch, .pc-search, [aria-label="Buscar canales"]') : null;
     if (!srchBtn) return;
     ev.preventDefault();
     ev.stopPropagation();
