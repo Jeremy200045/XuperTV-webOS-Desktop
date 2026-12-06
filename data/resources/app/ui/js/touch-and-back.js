@@ -190,7 +190,16 @@
   }
 
   function applyLiveChannelFilter(query) {
-    var q = normSearch(query);
+    var q = String(query || "").trim();
+    var cnt = document.getElementById("stv-live-search-count");
+    if (typeof window.__xuperLiveSearch === "function") {
+      var res = window.__xuperLiveSearch(q);
+      if (cnt) {
+        cnt.textContent = q ? ((res && res.matched || 0) + " encontrados") : ((res && res.total || 0) + " canales");
+      }
+      return;
+    }
+    var nq = normSearch(q);
     var lists = document.querySelectorAll(".live-list, .pc-list");
     var matched = 0;
     var total = 0;
@@ -203,15 +212,14 @@
         if (!row || row.nodeType !== 1) continue;
         total++;
         var txt = normSearch(row.textContent || "");
-        var show = !q || txt.indexOf(q) >= 0;
+        var show = !nq || txt.indexOf(nq) >= 0;
         row.style.display = show ? "" : "none";
         if (show) matched++;
       }
       try { listEl.scrollTop = 0; } catch (_) {}
     }
-    var cnt = document.getElementById("stv-live-search-count");
     if (cnt) {
-      cnt.textContent = q ? (matched + " encontrados") : (total ? (total + " canales") : "");
+      cnt.textContent = nq ? (matched + " encontrados") : (total ? (total + " canales") : "");
     }
   }
 
