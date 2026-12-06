@@ -215,6 +215,11 @@
         if (!m.id || !m.name) {
           throw new Error("El archivo no parece un manifest.json válido de Addon/Plugin (faltan id y name).");
         }
+        var needsCfg = !!(m.behaviorHints && m.behaviorHints.configurationRequired) && (!Array.isArray(m.catalogs) || !m.catalogs.length);
+        if (needsCfg) {
+          var cfgUrl = mUrl.replace(/\/manifest\.json(?:[?#].*)?$/i, "/configure");
+          throw new Error("Este plugin requiere configuración previa. Abre " + cfgUrl + ", genera tu URL personal de manifest.json y pégala aquí.");
+        }
         return { manifestUrl: mUrl, manifest: m };
       });
   }
@@ -501,6 +506,10 @@
                 '<div><div style="font-size:13px;font-weight:700;color:#fff;">🍿 WATCHO</div><div style="font-size:11px;color:#94a3b8;">Catálogos de películas, series y anime (Netflix, HBO, etc.)</div></div>' +
                 '<button type="button" class="stv-sp-btn-sec stv-addon-quick" data-addon-url="https://watcho3.rafaelzioneverest.workers.dev/manifest.json" data-addon-name="🧩 WATCHO" style="padding:5px 10px;font-size:12px;white-space:nowrap;">Instalar</button>' +
               '</div>' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);">' +
+                '<div><div style="font-size:13px;font-weight:700;color:#fff;">📺 Nauta Live TV (538 canales HLS)</div><div style="font-size:11px;color:#94a3b8;">Requiere generar tu URL personal gratis en su web y pegarla arriba</div></div>' +
+                '<button type="button" class="stv-sp-btn-sec stv-addon-config" data-config-url="https://nautatv.kozow.com/configure" style="padding:5px 10px;font-size:12px;white-space:nowrap;">Configurar</button>' +
+              '</div>' +
             '</div>' +
             '<div id="stv-sp-addon-installed" style="margin-top:10px;"></div>' +
             '<div class="stv-sp-file-row" style="margin-top:8px;opacity:.85;font-size:11.5px;">' +
@@ -586,6 +595,16 @@
       var presetsBox = document.getElementById("stv-sp-addon-presets");
       if (presetsBox) {
         presetsBox.addEventListener("click", function (ev) {
+          var cfgBtn = ev.target && ev.target.closest ? ev.target.closest(".stv-addon-config") : null;
+          if (cfgBtn) {
+            var cfgUrl = cfgBtn.getAttribute("data-config-url") || "";
+            if (cfgUrl) {
+              try { window.open(cfgUrl, "_blank", "noopener"); } catch (_) {}
+              msgEl.className = "stv-sp-msg";
+              msgEl.textContent = "Se abrió " + cfgUrl + ". Copia tu enlace personal de manifest.json y pégalo arriba.";
+            }
+            return;
+          }
           var qBtn = ev.target && ev.target.closest ? ev.target.closest(".stv-addon-quick") : null;
           if (!qBtn) return;
           var qUrl = qBtn.getAttribute("data-addon-url") || "";
