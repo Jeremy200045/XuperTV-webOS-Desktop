@@ -489,16 +489,16 @@
       var isLive = !!options.isLive;
       var hls = new window.Hls({
         enableWorker: true,
-        lowLatencyMode: isLive,
-        capLevelToPlayerSize: isLive,
-        abrEwmaDefaultEstimate: isLive ? 3000000 : 6000000,
+        lowLatencyMode: false,
+        capLevelToPlayerSize: false,
+        abrEwmaDefaultEstimate: isLive ? 2500000 : 6000000,
         startFragPrefetch: true,
         startLevel: -1,
-        liveSyncDurationCount: isLive ? 1.5 : 4,
-        liveMaxLatencyDurationCount: isLive ? 5 : 12,
-        maxBufferLength: isLive ? 16 : 60,
-        maxMaxBufferLength: isLive ? 32 : 120,
-        backBufferLength: isLive ? 8 : 30,
+        liveSyncDurationCount: isLive ? 3 : 4,
+        liveMaxLatencyDurationCount: isLive ? 9 : 12,
+        maxBufferLength: isLive ? 24 : 60,
+        maxMaxBufferLength: isLive ? 48 : 120,
+        backBufferLength: isLive ? 12 : 30,
         frontBufferFlushThreshold: isLive ? 24 : 90,
         maxBufferHole: 1.5,
         nudgeOffset: 0.15,
@@ -614,11 +614,11 @@
       }, {
         enableWorker: true,
         enableStashBuffer: true,
-        stashInitialSize: tsIsLive ? 32768 : 1024,
+        stashInitialSize: tsIsLive ? 262144 : 1024,
         lazyLoad: !tsIsLive,
-        liveBufferLatencyChasing: tsIsLive,
-        liveBufferLatencyMaxLatency: 8,
-        liveBufferLatencyMinRemain: 1.5
+        liveBufferLatencyChasing: false,
+        liveBufferLatencyMaxLatency: 14,
+        liveBufferLatencyMinRemain: 3
       });
       remember(video, { kind: "mpegts", instance: tsPlayer });
       tsPlayer.on(window.mpegts.Events.ERROR, function (type, detail, info) {

@@ -1871,3 +1871,18 @@ body.stv-touch-device .stv-sp-action {
 .stv-ob-btn-pri:hover {
   background: #ff6271;
 }
+
+/* ==========================================================================
+   OPTIMIZACIÓN GPU PANTALLA COMPLETA (TV EN VIVO Y VOD SIN TIRONES)
+   ========================================================================== */
+#screen-player.is-active:not(.is-mini) #player-video {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  will-change: transform;
+}
+#screen-player.is-active:not(.is-mini) .desktop-player-bar,
+#screen-player.is-active:not(.is-mini) .live-info,
+#screen-player.is-active:not(.is-mini) .player-hud {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
