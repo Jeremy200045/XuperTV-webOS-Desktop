@@ -522,6 +522,24 @@
       remember(video, { kind: "hls", instance: hls });
       hls.on(window.Hls.Events.ERROR, function (event, data) {
         if (!data) return;
+        /* Si una variante HLS alta devuelve HTTP 4xx/5xx (ej. 1080p2 con HTTP 500),
+           bloquear ese nivel roto con autoLevelCapping para evitar lag y reintentos infinitos */
+        if (
+          isLive &&
+          hls.levels && hls.levels.length > 1 &&
+          (data.details === "levelLoadError" || data.details === "fragLoadError" || data.details === "levelParsingError" || data.details === "levelLoadTimeOut")
+        ) {
+          var badLvl = typeof data.level === "number" ? data.level : (data.frag && typeof data.frag.level === "number" ? data.frag.level : hls.loadLevel);
+          if (typeof badLvl === "number" && badLvl > 0) {
+            var safeCap = Math.max(0, badLvl - 1);
+            try {
+              if (hls.autoLevelCapping < 0 || hls.autoLevelCapping > safeCap) {
+                hls.autoLevelCapping = safeCap;
+                hls.nextLevel = safeCap;
+              }
+            } catch (_) {}
+          }
+        }
         // Auto-unstuck non-fatal bufferStalledError ONLY when there is a real forward PTS gap
         if (!data.fatal && data.details === "bufferStalledError" && !video.paused) {
           try {
@@ -569,20 +587,27 @@
         }
       });
       hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
-        /* Never force hls.currentLevel during MANIFEST_PARSED (it flushes live buffers
-           and can wedge single-track channels like ESPN Premium on "Cargando vídeo...").
-           Instead, gently prefer the highest video level via nextLevel only when multiple
-           video renditions exist, or avoid selecting an audio-only variant. */
         var videoLevels = (hls.levels || []).filter(function (lv) {
           return Number(lv && lv.height || 0) > 0 || Number(lv && lv.width || 0) > 0;
         });
-        var best = pickHighestVideoLevel(hls);
-        if (best >= 0) {
-          if (videoLevels.length > 1) {
-            try { hls.nextLevel = best; } catch (_) {}
-          } else if (hls.levels && hls.levels.length > 1) {
-            // Single video level + audio-only track: cap ABR to start on the video track without flushing
-            try { hls.loadLevel = best; } catch (_) {}
+        if (isLive && hls.levels && hls.levels.length > 1) {
+          /* En TV en vivo, NO forzar la variante máxima (suele dar HTTP 500 o saturar en IPTV);
+             elegir un nivel inicial fluido (~2-4.5 Mbps) y dejar que ABR escale con seguridad */
+          var safeIdx = 0;
+          for (var li = 0; li < hls.levels.length; li++) {
+            var lv = hls.levels[li];
+            var bw = Number(lv && lv.bitrate || 0);
+            if (bw > 0 && bw <= 4800000) safeIdx = li;
+          }
+          try { hls.startLevel = safeIdx; } catch (_) {}
+        } else {
+          var best = pickHighestVideoLevel(hls);
+          if (best >= 0) {
+            if (videoLevels.length > 1) {
+              try { hls.nextLevel = best; } catch (_) {}
+            } else if (hls.levels && hls.levels.length > 1) {
+              try { hls.loadLevel = best; } catch (_) {}
+            }
           }
         }
         emitLevels(hls);
