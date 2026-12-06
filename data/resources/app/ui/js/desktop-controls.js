@@ -1007,12 +1007,18 @@
     });
     function toggleVodPlayPause() {
       var wasPaused = video.paused;
+      window.__xuperUserPaused = !wasPaused;
       var stage = document.getElementById("player-stage");
       if (stage && typeof stage._activate === "function") {
         try { stage._activate(); } catch (_) {}
-      } else {
-        if (wasPaused) video.play().catch(function () {});
-        else video.pause();
+      }
+      if (video.paused === wasPaused) {
+        if (wasPaused) {
+          var p = video.play();
+          if (p && p.catch) p.catch(function () {});
+        } else {
+          try { video.pause(); } catch (_) {}
+        }
       }
       if (wasPaused) {
         if (!isRelayVod()) {
