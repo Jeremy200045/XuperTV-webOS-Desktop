@@ -53,15 +53,80 @@
     }
     return bestIdx1080 >= 0 ? bestIdx1080 : bestIdxAny;
   }
+  function isBlobUrl(url) {
+    return /^blob:/i.test(String(url || ""));
+  }
+  function durationSeconds(value) {
+    if (typeof value === "number") {
+      return isFinite(value) && value > 0 ? (value > 100000 ? value / 1000 : value) : 0;
+    }
+    var raw = String(value == null ? "" : value).trim().toLowerCase().replace(/,/g, ".");
+    if (!raw) return 0;
+    if (/^\d+(?:\.\d+)?$/.test(raw)) return durationSeconds(Number(raw));
+    var clock = /^(\d+):(\d{1,2})(?::(\d{1,2}(?:\.\d+)?))?$/.exec(raw);
+    if (clock) {
+      var first = Number(clock[1]), middle = Number(clock[2]);
+      var last = clock[3] == null ? 0 : Number(clock[3]);
+      if (middle >= 60 || last >= 60) return 0;
+      return clock[3] == null ? first * 60 + middle : first * 3600 + middle * 60 + last;
+    }
+    var total = 0, found = false;
+    var unit = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)(?![a-z])/g;
+    var match;
+    while ((match = unit.exec(raw))) {
+      var label = match[2];
+      total += Number(match[1]) * (label.charAt(0) === "h" ? 3600 : label.charAt(0) === "m" ? 60 : 1);
+      found = true;
+    }
+    return found && isFinite(total) ? total : 0;
+  }
+  function effectiveDuration(catalog, media, stream, fallback) {
+    /* Priorizar SIEMPRE la duración real medida del stream (FFmpeg /dur/<id> o media no-relay)
+       antes que video.duration (que en fMP4 fragmentado crece con el buffer) y antes que el catálogo. */
+    var values = [stream, media, catalog, fallback];
+    for (var i = 0; i < values.length; i++) {
+      var seconds = durationSeconds(values[i]);
+      if (seconds > 60 && seconds < 86400) return seconds;
+    }
+    return 0;
+  }
+  var shakaPolyfilled = false;
+  function ensureShakaReady() {
+    if (!window.shaka || !window.shaka.Player) return false;
+    if (!shakaPolyfilled) {
+      shakaPolyfilled = true;
+      try { if (window.shaka.polyfill) window.shaka.polyfill.installAll(); } catch (_) {}
+    }
+    try { return !!window.shaka.Player.isBrowserSupported(); } catch (_) { return false; }
+  }
+  function destroyEngine(engine) {
+    if (!engine || !engine.instance) return;
+    engine.dead = true;
+    var instance = engine.instance;
+    if (engine.kind === "shaka") {
+      try { instance.destroy(); } catch (e) {}
+    } else if (engine.kind === "hls") {
+      try { if (typeof instance.stopLoad === "function") instance.stopLoad(); } catch (e) {}
+      try { if (typeof instance.detachMedia === "function") instance.detachMedia(); } catch (e) {}
+      try { instance.destroy(); } catch (e) {}
+    } else if (engine.kind === "mpegts") {
+      try { instance.pause(); } catch (e) {}
+      /* NativePlayer.destroy() unloads and detaches its media element itself. */
+      try { instance.destroy(); } catch (e) {}
+    }
+  }
   function stop(video) {
     if (!video) return;
+    video.__xuperHomeRequest = (video.__xuperHomeRequest || 0) + 1;
+    video.__xtPendingUrl = "";
     var engine = current(video);
-    if (engine) {
-      try { if (engine.kind === "hls") engine.instance.destroy(); } catch (e) {}
-      try { if (engine.kind === "mpegts") { engine.instance.pause(); engine.instance.unload(); engine.instance.detachMediaElement(); engine.instance.destroy(); } } catch (e) {}
-    }
     remember(video, null);
     emitLevels(null);
+    if (typeof video.__xuperMediaCleanup === "function") {
+      try { video.__xuperMediaCleanup(); } catch (e) {}
+      video.__xuperMediaCleanup = null;
+    }
+    destroyEngine(engine);
   }
   function play(video) {
     try {
@@ -69,9 +134,110 @@
       if (p && p.catch) p.catch(function () {});
     } catch (e) {}
   }
+  function reportHomeError(options, message) {
+    if (typeof options.onError === "function") {
+      options.onError(message);
+      return;
+    }
+    var status = document.getElementById("player-status");
+    if (status) {
+      status.textContent = message;
+      status.style.display = "block";
+    }
+  }
+  function resolveHomeMedia(video, url, options, requestId) {
+    var prefix = "xuper-home://play/";
+    var encoded = String(url || "").slice(prefix.length).replace(/\.m3u8(?:[?#].*)?$/i, "");
+    var payload;
+    try { payload = JSON.parse(decodeURIComponent(encoded)); }
+    catch (_) {
+      reportHomeError(options, "La fuente del catálogo no es válida.");
+      return;
+    }
+
+    var serviceUrl = String(
+      (window.xuperDesktopInfo && window.xuperDesktopInfo.serviceUrl) ||
+      (window.XUPERTV_API && window.XUPERTV_API.devServiceUrl) || ""
+    ).replace(/\/+$/, "");
+    if (!serviceUrl) {
+      reportHomeError(options, "El servicio local de reproducción no está disponible.");
+      return;
+    }
+
+    var method;
+    var request;
+    if (payload && payload.type === "iptv" && /^https?:\/\//i.test(String(payload.url || ""))) {
+      method = "iptvOrgPlay";
+      request = { url: payload.url, userAgent: payload.userAgent || "", referrer: payload.referrer || "" };
+    } else if (payload && payload.type === "xtream") {
+      var profile = null;
+      try { profile = JSON.parse(localStorage.getItem("super_tv_xtream_profile") || "null"); } catch (_) {}
+      if (!profile || !profile.server || !profile.username || !profile.password) {
+        reportHomeError(options, "Configura de nuevo tu perfil Xtream para reproducir este contenido.");
+        return;
+      }
+      method = "xtreamPlay";
+      request = {
+        server: profile.server,
+        username: profile.username,
+        password: profile.password,
+        kind: payload.kind,
+        streamId: payload.streamId,
+        ext: payload.ext || "",
+        name: payload.name || "",
+        directSource: payload.directSource || ""
+      };
+    } else {
+      reportHomeError(options, "No se reconoce la fuente de este contenido.");
+      return;
+    }
+
+    fetch(serviceUrl + "/" + method + "?q=" + encodeURIComponent(JSON.stringify(request)))
+      .then(function (response) {
+        if (!response.ok) throw new Error("El servicio local respondió HTTP " + response.status + ".");
+        return response.json();
+      })
+      .then(function (result) {
+        if (video.__xuperHomeRequest !== requestId) return;
+        if (!result || !result.returnValue || !(result.proxyPath || result.url)) {
+          throw new Error((result && result.errorText) || "No se pudo resolver el contenido.");
+        }
+        var status = document.getElementById("player-status");
+        if (status) {
+          status.textContent = "";
+          status.style.display = "";
+        }
+        load(video, result.proxyPath || result.url, {
+          isHls: !!result.isHls,
+          isLive: payload.type === "iptv" || payload.kind === "live",
+          mime: result.mime || "",
+          onError: options.onError
+        });
+      })
+      .catch(function (error) {
+        if (video.__xuperHomeRequest !== requestId) return;
+        reportHomeError(options, error && error.message || String(error));
+      });
+  }
   function load(video, url, options) {
     options = options || {};
     if (!video || !url) return;
+    /* Una URL blob:file:///... es el objeto MediaSource de un reproductor MSE.
+       Si se vuelve a entregar como fuente, mpegts intenta descargarla como si
+       fuera un stream y el reproductor anterior queda leyendo SourceBuffers
+       desmontados (InvalidStateError en bucle). Nunca es una fuente válida. */
+    if (isBlobUrl(url)) {
+      video.__xtPendingUrl = "";
+      return;
+    }
+    video.__xtPendingUrl = "";
+    if (String(url).indexOf("xuper-home://play/") === 0) {
+      stop(video);
+      var requestId = video.__xuperHomeRequest;
+      resolveHomeMedia(video, url, options, requestId);
+      return;
+    }
+    video.__xuperHomeRequest = (video.__xuperHomeRequest || 0) + 1;
     stop(video);
     video.preload = "auto";
     video.__xtInternalReset = true;
@@ -81,7 +247,56 @@
     } finally {
       video.__xtInternalReset = false;
     }
+    var isDash = /\.mpd(?:$|[?#])/i.test(url) || /dash\+xml/i.test(options.mime || "");
     var isHls = !!options.isHls || /\.m3u8(?:$|[?#])/i.test(url) || /mpegurl/i.test(options.mime || "");
+    var isLive = !!options.isLive;
+    /* Google Shaka Player como motor principal para VOD HLS (.m3u8) y DASH (.mpd) */
+    if (!options._skipShaka && (isDash || (isHls && !isLive)) && ensureShakaReady()) {
+      var shakaPlayer = new window.shaka.Player();
+      var shakaEngine = { kind: "shaka", instance: shakaPlayer, dead: false };
+      remember(video, shakaEngine);
+      try {
+        shakaPlayer.configure({
+          streaming: {
+            bufferingGoal: 25,
+            rebufferingGoal: 2,
+            bufferBehind: 20,
+            retryParameters: {
+              timeout: 15000,
+              maxAttempts: 4,
+              baseDelay: 400,
+              backoffFactor: 1.5
+            }
+          }
+        });
+      } catch (_) {}
+      var fallbackFromShaka = function (err) {
+        if (shakaEngine.dead) return;
+        if (current(video) !== shakaEngine) return;
+        if (isHls && window.Hls && window.Hls.isSupported()) {
+          load(video, url, Object.assign({}, options, { _skipShaka: true }));
+          return;
+        }
+        if (typeof options.onError === "function") {
+          options.onError("Error Shaka: " + String(err && (err.code || err.message) || "reproducción"));
+        }
+      };
+      shakaPlayer.addEventListener("error", function (ev) {
+        var detail = ev && ev.detail;
+        if (detail && detail.severity === 2) fallbackFromShaka(detail);
+      });
+      video.classList.add("is-active");
+      shakaPlayer.attach(video).then(function () {
+        if (shakaEngine.dead) return;
+        return shakaPlayer.load(url);
+      }).then(function () {
+        if (shakaEngine.dead) return;
+        play(video);
+      }).catch(function (err) {
+        fallbackFromShaka(err);
+      });
+      return;
+    }
     if (isHls && (!window.Hls || !window.Hls.isSupported())) {
       if (typeof options.onError === "function") {
         options.onError("No se pudo iniciar HLS.js en este equipo.");
@@ -89,35 +304,39 @@
       return;
     }
     if (isHls && window.Hls && window.Hls.isSupported()) {
+      var isLive = !!options.isLive;
       var hls = new window.Hls({
         enableWorker: true,
-        lowLatencyMode: false,
-        capLevelToPlayerSize: false,
-        abrEwmaDefaultEstimate: 6000000,
+        lowLatencyMode: isLive,
+        capLevelToPlayerSize: isLive,
+        abrEwmaDefaultEstimate: isLive ? 3000000 : 6000000,
         startFragPrefetch: true,
         startLevel: -1,
-        liveSyncDurationCount: 4,
-        liveMaxLatencyDurationCount: 12,
-        maxBufferLength: 60,
-        maxMaxBufferLength: 120,
-        backBufferLength: 30,
-        frontBufferFlushThreshold: 90,
+        liveSyncDurationCount: isLive ? 1.5 : 4,
+        liveMaxLatencyDurationCount: isLive ? 5 : 12,
+        maxBufferLength: isLive ? 16 : 60,
+        maxMaxBufferLength: isLive ? 32 : 120,
+        backBufferLength: isLive ? 8 : 30,
+        frontBufferFlushThreshold: isLive ? 24 : 90,
         maxBufferHole: 1.5,
         nudgeOffset: 0.15,
         nudgeMaxRetry: 12,
         highBufferWatchdogPeriod: 2,
-        maxStarvationDelay: 4,
+        maxStarvationDelay: isLive ? 2.5 : 4,
         maxFragLookUpTolerance: 0.25,
-        manifestLoadingTimeOut: 15000,
-        manifestLoadingMaxRetry: 6,
-        levelLoadingTimeOut: 15000,
-        levelLoadingMaxRetry: 6,
-        fragLoadingTimeOut: 20000,
-        fragLoadingMaxRetry: 8,
-        fragLoadingRetryDelay: 500
+        manifestLoadingTimeOut: isLive ? 8000 : 15000,
+        manifestLoadingMaxRetry: isLive ? 2 : 6,
+        manifestLoadingRetryDelay: 300,
+        levelLoadingTimeOut: isLive ? 10000 : 15000,
+        levelLoadingMaxRetry: isLive ? 3 : 6,
+        levelLoadingRetryDelay: 300,
+        fragLoadingTimeOut: isLive ? 12000 : 20000,
+        fragLoadingMaxRetry: isLive ? 5 : 8,
+        fragLoadingRetryDelay: 300
       });
       var netRetries = 0;
       var mediaRetries = 0;
+      var triedTsFallback = false;
       remember(video, { kind: "hls", instance: hls });
       hls.on(window.Hls.Events.ERROR, function (event, data) {
         if (!data) return;
@@ -139,7 +358,23 @@
           return;
         }
         if (!data.fatal) return;
-        if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && netRetries < 8) {
+        /* Si el panel Xtream no sirve .m3u8 en este canal, conmutar de inmediato al respaldo /stream.ts */
+        if (
+          !triedTsFallback &&
+          /\/media\/[a-f0-9]{24}\/playlist\.m3u8(?:$|[?#])/i.test(url) &&
+          (data.details === "manifestLoadError" || data.details === "manifestParsingError" || data.details === "manifestIncompatibleCodecsError")
+        ) {
+          triedTsFallback = true;
+          var tsFallbackUrl = url.replace(/\/playlist\.m3u8(?:$|[?#])/i, "/stream.ts");
+          load(video, tsFallbackUrl, {
+            isHls: false,
+            isLive: true,
+            mime: "video/mp2t",
+            onError: options.onError
+          });
+          return;
+        }
+        if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && netRetries < (isLive ? 4 : 8)) {
           netRetries++;
           try { hls.startLoad(); return; } catch (e) {}
         }
@@ -197,17 +432,30 @@
       }, {
         enableWorker: true,
         enableStashBuffer: true,
-        stashInitialSize: tsIsLive ? 512 : 1024,
+        stashInitialSize: tsIsLive ? 32768 : 1024,
         lazyLoad: !tsIsLive,
-        liveBufferLatencyChasing: false,
-        liveBufferLatencyMaxLatency: 12,
-        liveBufferLatencyMinRemain: 3.0
+        liveBufferLatencyChasing: tsIsLive,
+        liveBufferLatencyMaxLatency: 8,
+        liveBufferLatencyMinRemain: 1.5
       });
       remember(video, { kind: "mpegts", instance: tsPlayer });
       tsPlayer.on(window.mpegts.Events.ERROR, function (type, detail, info) {
-        if (!alreadyTranscoded && /MediaError|Decode|Codec|Format/i.test(String(type) + " " + String(detail))) {
+        var activeEngine = current(video);
+        if (!activeEngine || activeEngine.instance !== tsPlayer) return;
+        var errorMessage = [type, detail, info && info.msg].join(" ");
+        /* En capítulos VOD (.ts), Early-EOF al final del archivo significa fin del episodio */
+        var playedSec = Math.max(Number(video.currentTime || 0), Number(window.__xtLastValidVodTime || 0));
+        if (!tsIsLive && /Early-?EOF|UnrecoverableEarlyEof/i.test(errorMessage) && playedSec > 30) {
+          stop(video);
+          try { video.dispatchEvent(new Event("ended")); } catch (_) {}
+          return;
+        }
+        if (!alreadyTranscoded && (/MediaError|Decode|Codec|Format|InvalidStateError/i.test(errorMessage) || /SourceBuffer.*removed/i.test(errorMessage) || /Maximum call stack size exceeded/i.test(errorMessage))) {
           if (fallbackToLiveTranscode()) return;
         }
+        /* Un error de mpegts deja el SourceBuffer en un estado que ya no se
+           recupera; se destruye aquí para que no siga leyendo 'buffered'. */
+        stop(video);
         if (typeof options.onError === "function") {
           options.onError("Error MPEG-TS: " + String(detail || type || "reproducción"));
         }
@@ -220,6 +468,9 @@
           }
         };
         video.addEventListener("error", onDecodeErr);
+        video.__xuperMediaCleanup = function () {
+          video.removeEventListener("error", onDecodeErr);
+        };
       }
       tsPlayer.attachMediaElement(video);
       tsPlayer.load();
@@ -233,5 +484,12 @@
     video.classList.add("is-active");
     play(video);
   }
-  window.XuperDesktopMedia = { load: load, stop: stop, current: current, pickHighestVideoLevel: pickHighestVideoLevel };
+  window.XuperDesktopMedia = {
+    load: load,
+    stop: stop,
+    current: current,
+    pickHighestVideoLevel: pickHighestVideoLevel,
+    durationSeconds: durationSeconds,
+    effectiveDuration: effectiveDuration
+  };
 })();
