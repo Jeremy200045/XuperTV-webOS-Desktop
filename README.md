@@ -30,6 +30,7 @@ Cliente de escritorio multiplataforma para **Windows**, **Linux** y **macOS** (s
 ## Descargas (Releases)
 Descarga el paquete correspondiente desde la sección **[Releases](https://github.com/Jeremy200045/XuperTV-webOS-Desktop/releases/latest)** (`v2.5.0`):
 - **Windows (64-bit):** `XuperTV-PC-v2.5.0-win64.zip` → descomprimir y ejecutar `INICIAR XUPERTV 3.1.96.bat`.
+- **Windows Bajos Recursos / Sin Tarjeta de Video (si escuchas audio pero el video se ve negro):** [Descargar `XuperTV-PC-v2.5.0-win64-SinGPU-BajoRecursos.zip` (Google Drive)](https://drive.google.com/file/d/1WeRijRTuInHPK0_Hw4zK5MGDqw_sSytE/view?usp=sharing) → descomprimir y ejecutar `INICIAR XUPERTV (SIN GPU - BAJOS RECURSOS).bat`.
 - **Linux (x64):** `XuperTV-PC-v2.5.0-linux-x64.zip` → descomprimir y ejecutar `./INICIAR-SUPER-TV.sh`.
 - **macOS Apple Silicon (M1/M2/M3/M4):** `XuperTV-PC-v2.5.0-macos-arm64.zip` → descomprimir y abrir `INICIAR-SUPER-TV.command`.
 - **macOS Intel (x64):** `XuperTV-PC-v2.5.0-macos-x64.zip` → descomprimir y abrir `INICIAR-SUPER-TV.command`.
