@@ -497,6 +497,14 @@
                 '<div><div style="font-size:13px;font-weight:700;color:#fff;">🎌 Anime Kitsu</div><div style="font-size:11px;color:#94a3b8;">Catálogo de Anime en tendencia + temporadas y capítulos</div></div>' +
                 '<button type="button" class="stv-sp-btn-sec stv-addon-quick" data-addon-url="https://anime-kitsu.strem.fun/manifest.json" data-addon-name="🧩 Anime Kitsu" style="padding:5px 10px;font-size:12px;white-space:nowrap;">Instalar</button>' +
               '</div>' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);">' +
+                '<div><div style="font-size:13px;font-weight:700;color:#fff;">🍿 WATCHO</div><div style="font-size:11px;color:#94a3b8;">Catálogos de películas, series y anime (Netflix, HBO, etc.)</div></div>' +
+                '<button type="button" class="stv-sp-btn-sec stv-addon-quick" data-addon-url="https://watcho3.rafaelzioneverest.workers.dev/manifest.json" data-addon-name="🧩 WATCHO" style="padding:5px 10px;font-size:12px;white-space:nowrap;">Instalar</button>' +
+              '</div>' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);">' +
+                '<div><div style="font-size:13px;font-weight:700;color:#fff;">📺 Nauta Live TV</div><div style="font-size:11px;color:#94a3b8;">Addon de TV en vivo (requiere URL configurada si el público viene sin canales)</div></div>' +
+                '<button type="button" class="stv-sp-btn-sec stv-addon-quick" data-addon-url="https://nautatv.kozow.com/manifest.json" data-addon-name="🧩 Nauta Live TV" style="padding:5px 10px;font-size:12px;white-space:nowrap;">Instalar</button>' +
+              '</div>' +
             '</div>' +
             '<div id="stv-sp-addon-installed" style="margin-top:10px;"></div>' +
             '<div class="stv-sp-file-row" style="margin-top:8px;opacity:.85;font-size:11.5px;">' +
