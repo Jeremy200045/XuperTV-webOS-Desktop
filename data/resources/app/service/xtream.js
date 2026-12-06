@@ -171,7 +171,7 @@ function httpGetJson(targetUrl, done) {
         });
         res.on("error", function (e) { finish(e); });
       });
-      req.setTimeout(12000, function () {
+      req.setTimeout(40000, function () {
         try { req.abort(); } catch (_) {}
         finish(new Error("Tiempo de espera agotado conectando con el servidor Xtream"));
       });
