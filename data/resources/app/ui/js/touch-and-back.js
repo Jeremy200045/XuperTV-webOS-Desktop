@@ -182,6 +182,101 @@
     bindHorizontalDrag(".stv-sp-rail");
   }
 
+  /* ==========================================================================
+     BUSCADOR INSTANTÁNEO DE CANALES EN VIVO (arregla la lupa de TV en vivo)
+     ========================================================================== */
+  function normSearch(s) {
+    return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  }
+
+  function applyLiveChannelFilter(query) {
+    var q = normSearch(query);
+    var lists = document.querySelectorAll(".live-list, .pc-list");
+    var matched = 0;
+    var total = 0;
+    for (var li = 0; li < lists.length; li++) {
+      var listEl = lists[li];
+      if (!listEl || !listEl.children) continue;
+      var kids = listEl.children;
+      for (var i = 0; i < kids.length; i++) {
+        var row = kids[i];
+        if (!row || row.nodeType !== 1) continue;
+        total++;
+        var txt = normSearch(row.textContent || "");
+        var show = !q || txt.indexOf(q) >= 0;
+        row.style.display = show ? "" : "none";
+        if (show) matched++;
+      }
+      try { listEl.scrollTop = 0; } catch (_) {}
+    }
+    var cnt = document.getElementById("stv-live-search-count");
+    if (cnt) {
+      cnt.textContent = q ? (matched + " encontrados") : (total ? (total + " canales") : "");
+    }
+  }
+
+  function closeLiveSearchBar() {
+    var bar = document.getElementById("stv-live-search-bar");
+    if (bar && bar.parentNode) bar.parentNode.removeChild(bar);
+    applyLiveChannelFilter("");
+  }
+
+  function openLiveSearchBar() {
+    var existing = document.getElementById("stv-live-search-bar");
+    if (existing) {
+      var inp0 = existing.querySelector("input");
+      if (inp0) { inp0.focus(); inp0.select(); }
+      return;
+    }
+    var bar = document.createElement("div");
+    bar.id = "stv-live-search-bar";
+    bar.style.cssText =
+      "position:fixed;left:48px;top:92px;z-index:10050;width:440px;max-width:90vw;" +
+      "display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:14px;" +
+      "background:rgba(16,19,28,.96);border:1px solid rgba(255,255,255,.18);" +
+      "box-shadow:0 14px 40px rgba(0,0,0,.72);font-family:'Segoe UI',system-ui,sans-serif;";
+    bar.innerHTML =
+      '<span style="font-size:16px;opacity:.9;">🔍</span>' +
+      '<input id="stv-live-search-input" type="text" placeholder="Buscar canal (ej. TNT, ESPN, Telefe)…" autocomplete="off" spellcheck="false" ' +
+      'style="flex:1;height:36px;padding:0 10px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#0b0e15;color:#fff;font-size:14px;outline:none;" />' +
+      '<span id="stv-live-search-count" style="font-size:11.5px;color:#94a3b8;white-space:nowrap;"></span>' +
+      '<button type="button" id="stv-live-search-close" style="height:32px;padding:0 10px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:#1f2433;color:#fff;font-size:13px;font-weight:700;cursor:pointer;">✕</button>';
+    document.body.appendChild(bar);
+
+    var inp = document.getElementById("stv-live-search-input");
+    var closeBtn = document.getElementById("stv-live-search-close");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        closeLiveSearchBar();
+      });
+    }
+    if (inp) {
+      ["keydown", "keyup", "keypress"].forEach(function (evName) {
+        inp.addEventListener(evName, function (ev) {
+          ev.stopPropagation();
+          if (evName === "keydown" && ev.key === "Escape") {
+            ev.preventDefault();
+            closeLiveSearchBar();
+          }
+        });
+      });
+      inp.addEventListener("input", function () {
+        applyLiveChannelFilter(inp.value);
+      });
+      setTimeout(function () { try { inp.focus(); } catch (_) {} }, 20);
+    }
+  }
+
+  document.addEventListener("click", function (ev) {
+    var srchBtn = ev.target && ev.target.closest ? ev.target.closest(".live-fast .f-srch, .pc-search") : null;
+    if (!srchBtn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    ev.stopImmediatePropagation();
+    openLiveSearchBar();
+  }, true);
+
   window.__xuperTriggerBack = triggerBack;
 
   if (document.readyState === "loading") {
