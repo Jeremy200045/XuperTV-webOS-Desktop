@@ -7,17 +7,17 @@
 
 Cliente de escritorio multiplataforma para **Windows**, **Linux** y **macOS** (sin emuladores ni celular), basado en Electron con reproductor VOD **Google Shaka Player**, soporte **Multi-Servidores** (Xtream, M3U y API/JSON), transmisión **DLNA**, modo **Ver en mi TV (LAN)** y control parental.
 
-<!--
+![Super TV PC Edition — Inicio](docs/screenshots/01-inicio.jpg)
+
 ## Capturas de pantalla
 
-| Inicio y Catálogo | Reproductor VOD (Shaka Player) |
+| Reproductor VOD (Shaka Player · Audio 200% · Calidad) | Multi-Servidores (Xtream · Lista M3U · API/JSON) |
 | :---: | :---: |
-| ![Inicio](docs/screenshots/01-inicio.png) | ![Reproductor VOD](docs/screenshots/02-reproductor.png) |
+| ![Reproductor VOD](docs/screenshots/02-reproductor.jpg) | ![Multi-Servidores](docs/screenshots/03-servidores.jpg) |
 
-| Multi-Servidores (Xtream / M3U / API) | Ver en mi TV (LAN) y Tutorial |
+| Catálogo de Películas | Anime e Infantiles |
 | :---: | :---: |
-| ![Multi-Servidores](docs/screenshots/03-servidores.png) | ![Ver en mi TV](docs/screenshots/04-ver-en-tv.png) |
--->
+| ![Películas](docs/screenshots/04-peliculas.jpg) | ![Anime](docs/screenshots/05-anime.jpg) |
 
 ## Novedades en v2.5.0
 - **Multiplataforma (Windows, Linux y macOS):** paquetes listos para usar en **Windows 64-bit**, **Linux x64**, **macOS Apple Silicon (M1–M4)** y **macOS Intel (x64)** con Electron y FFmpeg incluidos.
