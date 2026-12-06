@@ -4,13 +4,13 @@
      TUTORIAL VISUAL DE BIENVENIDA (se muestra una sola vez en el primer inicio)
      ========================================================================== */
 
-  var DONE_KEY = "super_tv_onboarding_v25";
+  var DONE_KEY = "super_tv_onboarding_v26";
 
   var STEPS = [
     {
       badge: "Paso 1 de 5 · Bienvenida",
       icon: "✨",
-      title: "Bienvenido a Super TV PC v2.5",
+      title: "Bienvenido a Super TV PC v2.6",
       lead: "Todo tu contenido organizado en una interfaz rápida, fluida y lista para mouse, teclado o pantalla táctil.",
       cards: [
         { ico: "🧭", h: "Menú superior", p: "Cambia entre Inicio, TV en vivo, Películas, Series, Anime, Kids, Novelas e Historial. Puedes hacer clic o arrastrar con el dedo/mouse." },
@@ -19,13 +19,13 @@
       ]
     },
     {
-      badge: "Paso 2 de 5 · Tus listas y servidores",
+      badge: "Paso 2 de 5 · Servidores y Plugins",
       icon: "📡",
-      title: "Carga tus servidores por Páginas",
-      lead: "Agrega varios servidores Xtream, listas M3U o APIs / JSON sin borrar los anteriores.",
+      title: "Servidores, Listas y Plugins por Páginas",
+      lead: "Agrega varios servidores Xtream, listas M3U, APIs / JSON o Plugins (manifest.json) sin borrar los anteriores.",
       cards: [
-        { ico: "➕", h: "+ Agregar servidor", p: "Toca '+ Agregar servidor' en la barra de Servidores y elige entre Xtream (URL + usuario + clave), Lista M3U o API / JSON." },
-        { ico: "📄", h: "Página 1, Página 2, Página 3…", p: "Cada servidor que agregas se guarda en su propia página. Cambia entre ellos con 1 clic y tus títulos en Latino/Español aparecen primero." },
+        { ico: "➕", h: "+ Agregar servidor o 🧩 Plugin", p: "Toca '+ Agregar servidor' en la barra superior y elige entre Xtream, Lista M3U, API / JSON o 🧩 Plugin / Addon (compatible con manifest.json)." },
+        { ico: "📄", h: "Página 1, Página 2, Página 3…", p: "Cada fuente o plugin se guarda en su propia página. Cambia entre ellos con 1 clic; los plugins de TV en vivo aparecen directo en la pestaña TV en vivo." },
         { ico: "✕", h: "Quitar cuando quieras", p: "Pulsa la ✕ en cualquier página o el botón '🗑 Quitar servidor' para eliminar una fuente sin afectar las demás." }
       ]
     },
@@ -36,19 +36,19 @@
       lead: "Usa el botón superior '🎬 Videoteca · 📺 IPTV · 📻 Radio' para explorar y reproducir sin modificar tu catálogo principal.",
       cards: [
         { ico: "🎞️", h: "Videoteca gratuita", p: "Explora y reproduce películas clásicas de dominio público directamente desde el panel." },
-        { ico: "📺", h: "IPTV Mundial y Visor M3U/Xtream", p: "Pega listas M3U o abre canales mundiales ahí mismo para verlos al instante sin cargar miles de entradas en Inicio." },
+        { ico: "📺", h: "IPTV Mundial y Visor M3U/Xtream", p: "Pega listas M3U o conecta tu Xtream ahí mismo para ver canales al instante sin alterar Inicio." },
         { ico: "📻", h: "Radio en vivo", p: "Escucha estaciones de radio por país mientras navegas en tu PC." }
       ]
     },
     {
-      badge: "Paso 4 de 5 · Nuevo Google Player",
+      badge: "Paso 4 de 5 · Reproductor y solución rápida",
       icon: "▶️",
-      title: "Reproductor nuevo con auto-avance y sonido 200%",
-      lead: "Diseñado para ver series y animes sin cortes, incluso en conexiones lentas.",
+      title: "Google Player, sonido 200% y Nueva identidad",
+      lead: "Diseñado para ver películas, series y animes sin cortes, incluso en conexiones lentas.",
       cards: [
-        { ico: "⏭️", h: "Capítulos automáticos", p: "Al terminar cada episodio pasa automáticamente al siguiente desde 00:00:00 (y tienes botón ⏭ Siguiente)." },
-        { ico: "🎧", h: "Volumen hasta 200% + Perfiles", p: "Amplifica el volumen y elige entre Normal, 🗣 Voces claras, 🎬 Cine o 🌙 Nocturno desde el botón '🎧 Sonido'." },
-        { ico: "⚙️", h: "Calidad para internet lento", p: "En '⚙ Calidad' elige desde 1080p HD hasta 480p Ahorro o 360p Ligero. En pantalla táctil: doble toque izquierda/derecha para -10s / +10s." }
+        { ico: "🔄", h: "¿Un video dice 'Sin fuente' o no resuelve?", p: "Si un título del catálogo base muestra 'Sin fuente de reproducción' o 'No se pudo resolver el título', entra a Ajustes (⚙) → Nueva identidad para actualizar la semilla y vuelve a reproducir." },
+        { ico: "⏭️", h: "Auto-avance y Pausa estable", p: "Al terminar cada episodio pasa automáticamente al siguiente desde 00:00:00, y puedes pausar/reanudar con clic, botón o Espacio sin cortes." },
+        { ico: "🎧", h: "Sonido 200% y Calidad", p: "Amplifica el volumen hasta 200% (Normal / Voces / Cine / Nocturno) y baja la calidad en '⚙ Calidad' (720p / 480p / 360p) si tu internet va lento." }
       ]
     },
     {
