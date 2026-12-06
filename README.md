@@ -1,6 +1,23 @@
 # Super TV PC Edition — v2.5.0
 
+[![Release](https://img.shields.io/github/v/release/Jeremy200045/XuperTV-webOS-Desktop?label=Versi%C3%B3n&color=e50914)](https://github.com/Jeremy200045/XuperTV-webOS-Desktop/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Jeremy200045/XuperTV-webOS-Desktop/total?label=Descargas&color=2ea44f)](https://github.com/Jeremy200045/XuperTV-webOS-Desktop/releases)
+[![Platforms](https://img.shields.io/badge/Plataformas-Windows%20%7C%20Linux%20%7C%20macOS-blue)](https://github.com/Jeremy200045/XuperTV-webOS-Desktop/releases/latest)
+[![License: MIT](https://img.shields.io/badge/Licencia-MIT%20(c%C3%B3digo)-yellow.svg)](./LICENSE)
+
 Cliente de escritorio multiplataforma para **Windows**, **Linux** y **macOS** (sin emuladores ni celular), basado en Electron con reproductor VOD **Google Shaka Player**, soporte **Multi-Servidores** (Xtream, M3U y API/JSON), transmisión **DLNA**, modo **Ver en mi TV (LAN)** y control parental.
+
+<!--
+## Capturas de pantalla
+
+| Inicio y Catálogo | Reproductor VOD (Shaka Player) |
+| :---: | :---: |
+| ![Inicio](docs/screenshots/01-inicio.png) | ![Reproductor VOD](docs/screenshots/02-reproductor.png) |
+
+| Multi-Servidores (Xtream / M3U / API) | Ver en mi TV (LAN) y Tutorial |
+| :---: | :---: |
+| ![Multi-Servidores](docs/screenshots/03-servidores.png) | ![Ver en mi TV](docs/screenshots/04-ver-en-tv.png) |
+-->
 
 ## Novedades en v2.5.0
 - **Multiplataforma (Windows, Linux y macOS):** paquetes listos para usar en **Windows 64-bit**, **Linux x64**, **macOS Apple Silicon (M1–M4)** y **macOS Intel (x64)** con Electron y FFmpeg incluidos.
@@ -11,7 +28,7 @@ Cliente de escritorio multiplataforma para **Windows**, **Linux** y **macOS** (s
 - **Ver en mi TV (LAN) y navegación táctil:** acceso rápido desde la barra superior para abrir el catálogo en tu Smart TV dentro de la misma red Wi-Fi, botón global `← Volver`, arrastre táctil/mouse y tutorial visual de bienvenida.
 
 ## Descargas (Releases)
-Descarga el paquete correspondiente desde la sección **Releases** (`v2.5.0`):
+Descarga el paquete correspondiente desde la sección **[Releases](https://github.com/Jeremy200045/XuperTV-webOS-Desktop/releases/latest)** (`v2.5.0`):
 - **Windows (64-bit):** `XuperTV-PC-v2.5.0-win64.zip` → descomprimir y ejecutar `INICIAR XUPERTV 3.1.96.bat`.
 - **Linux (x64):** `XuperTV-PC-v2.5.0-linux-x64.zip` → descomprimir y ejecutar `./INICIAR-SUPER-TV.sh`.
 - **macOS Apple Silicon (M1/M2/M3/M4):** `XuperTV-PC-v2.5.0-macos-arm64.zip` → descomprimir y abrir `INICIAR-SUPER-TV.command`.
