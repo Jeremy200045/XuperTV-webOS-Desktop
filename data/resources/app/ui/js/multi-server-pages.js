@@ -502,7 +502,7 @@
           '<div id="stv-sp-pane-addon" style="display:none;">' +
             '<label class="stv-sp-field"><span>URL del Plugin / Addon (manifest.json)</span><input type="url" id="stv-sp-addon-url" placeholder="https://ejemplo.com/manifest.json o stremio://..." autocomplete="off" spellcheck="false" /></label>' +
             '<div style="margin-top:12px;font-size:12px;font-weight:700;color:#cbd5e1;letter-spacing:.3px;">PLUGINS OFICIALES DE CATÁLOGO (1 CLIC)</div>' +
-            '<div id="stv-sp-addon-presets" style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">' +
+            '<div id="stv-sp-addon-presets" style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:6px;">' +
               '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);">' +
                 '<div><div style="font-size:13px;font-weight:700;color:#fff;">🎬 Cinemeta (Oficial)</div><div style="font-size:11px;color:#94a3b8;">Catálogo de películas y series populares + episodios</div></div>' +
                 '<button type="button" class="stv-sp-btn-sec stv-addon-quick" data-addon-url="https://v3-cinemeta.strem.io/manifest.json" data-addon-name="🧩 Cinemeta" style="padding:5px 10px;font-size:12px;white-space:nowrap;">Instalar</button>' +
