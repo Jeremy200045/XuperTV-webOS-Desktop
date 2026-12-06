@@ -358,11 +358,27 @@
         ];
       }
 
+      var liveBuckets = [];
       return Promise.all(usable.map(function (cat) {
         var cUrl = catalogHostBase + "/catalog/" + encodeURIComponent(cat.type) + "/" + encodeURIComponent(cat.id) + ".json";
         return fetchCustomJson(cUrl).then(function (data) {
           var metas = data && Array.isArray(data.metas) ? data.metas : [];
           var rowName = catalogCategoryName(cat.name || (cat.type === "series" ? "Series" : "Películas"), addonName);
+          var catType = String(cat.type || "").toLowerCase();
+          if (catType === "tv" || catType === "channel") {
+            metas.slice(0, 200).forEach(function (m) {
+              if (!m || !m.id || !m.name) return;
+              liveBuckets.push({
+                id: String(m.id),
+                name: String(m.name),
+                logo: String(m.poster || m.logo || ""),
+                group: rowName,
+                mediaType: String(m.type || catType || "tv"),
+                baseUrl: base
+              });
+            });
+            return [];
+          }
           return metas.slice(0, 120).map(function (m) {
             if (!m || !m.id || !m.name) return null;
             var mType = String(m.type || cat.type || "movie").toLowerCase();
@@ -415,7 +431,42 @@
             out.push(it);
           });
         });
-        return out.length ? out : null;
+        var registerLive = Promise.resolve();
+        if (liveBuckets.length) {
+          var batchSize = 35;
+          var batches = [];
+          for (var bi = 0; bi < liveBuckets.length; bi += batchSize) {
+            batches.push(liveBuckets.slice(bi, bi + batchSize));
+          }
+          registerLive = batches.reduce(function (p, batch, idx) {
+            return p.then(function () {
+              var pay = { baseUrl: base, name: addonName, append: idx > 0, channels: batch };
+              return fetch(desktop.serviceUrl + "/addonLiveRegister?q=" + encodeURIComponent(JSON.stringify(pay)))
+                .then(function () {})
+                .catch(function () {});
+            });
+          }, Promise.resolve());
+        }
+        return registerLive.then(function () {
+          if (liveBuckets.length && !out.length) {
+            /* Plugin 100% de TV en vivo (ej. Nauta Live TV): abrir directo la pestaña TV en vivo */
+            window.__xuperAutoOpenLiveTab = true;
+            var tries = 0;
+            var openLiveTimer = setInterval(function () {
+              tries++;
+              var tabs = document.querySelectorAll("#home-tabs .tab, #home-tabs button, #home-tabs [role='tab']");
+              for (var ti = 0; ti < tabs.length; ti++) {
+                if (/tv\s*en\s*vivo/i.test(String(tabs[ti].textContent || ""))) {
+                  clearInterval(openLiveTimer);
+                  try { tabs[ti].click(); } catch (_) {}
+                  return;
+                }
+              }
+              if (tries > 40) clearInterval(openLiveTimer);
+            }, 250);
+          }
+          return out.length ? out : null;
+        });
       });
     });
   }
