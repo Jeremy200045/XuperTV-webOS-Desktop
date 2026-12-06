@@ -648,14 +648,31 @@
         if (item) item.portal = false;
       });
       try { sessionStorage.removeItem("super_tv_late_cat_reload_" + activeSource); } catch (_) {}
-      /* Desactivar el portal viejo bloqueado regionalmente (magis/moviezone) cuando hay un servidor propio activo */
-      window.XUPERTV_PORTAL = { items: remoteItems };
+      var merged = remoteItems.concat(bundled.filter(function (item) { return item && item.id; }));
+      var portalSnapshot = window.XUPERTV_PORTAL;
+      if (portalSnapshot && Array.isArray(portalSnapshot.items)) {
+        var snapshotIds = Object.create(null);
+        var combinedPortal = [];
+        remoteItems.forEach(function (item) {
+          var id = String(item.id);
+          if (snapshotIds[id]) return;
+          item.portal = false;
+          combinedPortal.push(item);
+          snapshotIds[id] = true;
+        });
+        portalSnapshot.items.forEach(function (item) {
+          if (!item || !item.id) return;
+          var id = String(item.id);
+          if (snapshotIds[id]) return;
+          combinedPortal.push(item);
+          snapshotIds[id] = true;
+        });
+        portalSnapshot.items = combinedPortal;
+      }
       window.XUPERTV_CATALOG = {
-        source: useAddon ? "Plugin / Addon" : (useJson ? "API / JSON" : (useM3u ? "Lista M3U" : "Servidor Xtream")),
-        items: remoteItems
+        source: (useAddon ? "Plugin / Addon" : (useJson ? "API / JSON" : (useM3u ? "Lista M3U" : "Servidor Xtream"))) + " + catálogo base",
+        items: merged
       };
-      api.mode = "static";
-      api.refresh = false;
       window.XUPERTV_API = api;
     }
   }).catch(function () {
