@@ -758,6 +758,7 @@
         try { audioCtx.resume(); } catch (_) {}
       }
       if (video.paused) {
+        window.__xuperUserPaused = false;
         var info = parseRelayInfo(getRawSrc());
         var pausedMs = state.pausedAt ? (Date.now() - state.pausedAt) : 0;
         var resumeSec = Math.floor(state.pausedSec > 0 ? state.pausedSec : getCurrentSec());
@@ -772,19 +773,28 @@
         if (p && p.catch) p.catch(function () {});
         if (info.isRelay) {
           setTimeout(function () {
-            if (state.active && video && !video.paused && Math.abs(Number(video.currentTime || 0) - curBefore) < 0.15) {
+            if (state.active && !window.__xuperUserPaused && video && !video.paused && Math.abs(Number(video.currentTime || 0) - curBefore) < 0.15) {
               performSeek(resumeSec);
             }
           }, 1300);
         }
       } else {
+        window.__xuperUserPaused = true;
         state.pausedAt = Date.now();
         state.pausedSec = getCurrentSec();
         try { video.pause(); } catch (_) {}
+        /* Protección anti-reanudación externa: garantizar que permanezca en pausa */
+        setTimeout(function () {
+          if (state.active && window.__xuperUserPaused && video && !video.paused) {
+            try { video.pause(); } catch (_) {}
+            renderBar();
+          }
+        }, 120);
       }
       renderBar();
       showControls();
     }
+    window.__gpTogglePlay = togglePlay;
 
     function toggleFs() {
       try {
@@ -1142,7 +1152,7 @@
       if (tag === "INPUT" || tag === "TEXTAREA") return;
       var k = String(ev.key || "");
       if (k === " " || k === "k" || k === "K") {
-        ev.preventDefault(); ev.stopPropagation();
+        ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
         togglePlay();
       } else if (k === "ArrowRight" || k === "l" || k === "L") {
         ev.preventDefault(); ev.stopPropagation();
@@ -1167,9 +1177,10 @@
   }
 
   window.XuperGooglePlayer = {
-    resetEpisode: resetForNewEpisode,
+    resetEpisode: function () { window.__xuperUserPaused = false; return resetForNewEpisode.apply(this, arguments); },
     sync: syncActiveState,
     showToast: showToast,
+    togglePlay: function () { if (typeof window.__gpTogglePlay === "function") window.__gpTogglePlay(); },
     isActive: function () { return state.active; }
   };
 

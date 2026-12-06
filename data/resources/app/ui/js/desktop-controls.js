@@ -1387,8 +1387,15 @@
     } else if ((key === " " || key === "k") && video) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (video.paused) video.play().catch(function () {});
-      else video.pause();
+      if (document.body.classList.contains("gp-vod-active") && window.XuperGooglePlayer && typeof window.XuperGooglePlayer.togglePlay === "function") {
+        window.XuperGooglePlayer.togglePlay();
+      } else if (video.paused) {
+        window.__xuperUserPaused = false;
+        video.play().catch(function () {});
+      } else {
+        window.__xuperUserPaused = true;
+        video.pause();
+      }
     } else if ((key === "j" || key === "l") && video && isFinite(video.duration) && video.duration > 30) {
       event.preventDefault();
       event.stopImmediatePropagation();
