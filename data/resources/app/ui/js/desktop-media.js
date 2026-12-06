@@ -164,6 +164,188 @@
       return;
     }
 
+    if (payload && payload.type === "addon" && payload.id) {
+      var candidateBases = [];
+      var pushBase = function (u) {
+        var b = String(u || "").trim().replace(/^stremio:\/\//i, "https://").replace(/\/manifest\.json(?:[?#].*)?$/i, "").replace(/\/+$/, "");
+        if (b && /^https?:\/\//i.test(b) && candidateBases.indexOf(b) === -1) candidateBases.push(b);
+      };
+      pushBase(payload.baseUrl);
+      try {
+        var savedPages = JSON.parse(localStorage.getItem("super_tv_xtream_servers") || "[]");
+        if (Array.isArray(savedPages)) {
+          for (var si = 0; si < savedPages.length; si++) {
+            if (savedPages[si] && savedPages[si].type === "addon" && savedPages[si].url) {
+              pushBase(savedPages[si].url);
+            }
+          }
+        }
+      } catch (_) {}
+
+      var mType = String(payload.mediaType || "movie");
+      var mId = String(payload.id || "");
+      var sawTorrent = false;
+
+      var tryXtreamFallback = function () {
+        var xt = null;
+        try {
+          var p0 = JSON.parse(localStorage.getItem("super_tv_xtream_profile") || "null");
+          if (p0 && p0.server && p0.username && p0.password) xt = p0;
+        } catch (_) {}
+        if (!xt) {
+          try {
+            var allS = JSON.parse(localStorage.getItem("super_tv_xtream_servers") || "[]");
+            if (Array.isArray(allS)) {
+              for (var xi = 0; xi < allS.length; xi++) {
+                var sx = allS[xi];
+                if (sx && (!sx.type || sx.type === "xtream") && sx.server && sx.username && sx.password) {
+                  xt = { server: sx.server, username: sx.username, password: sx.password };
+                  break;
+                }
+              }
+            }
+          } catch (_) {}
+        }
+        var rawTitle = String(payload.name || "").trim();
+        var epMatch = /\s*-\s*T(\d+)E(\d+)\s*$/i.exec(rawTitle);
+        var wantSeason = epMatch ? parseInt(epMatch[1], 10) : 1;
+        var wantEp = epMatch ? parseInt(epMatch[2], 10) : 1;
+        var baseTitle = rawTitle.replace(/\s*-\s*T\d+E\d+\s*$/i, "").replace(/\[[^\]]*\]|\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+        if (!xt || !baseTitle) {
+          reportHomeError(
+            options,
+            sawTorrent
+              ? "Este plugin devolvió un enlace torrent (infoHash). Instala un plugin con streams HTTP/HLS/MP4 directos."
+              : "Ningún plugin instalado devolvió un stream reproducible para este título."
+          );
+          return;
+        }
+        var isSer = mType === "series" || mType === "anime" || !!epMatch;
+        var stEl = document.getElementById("player-status");
+        if (stEl) { stEl.textContent = "Buscando stream en tu servidor Xtream…"; stEl.style.display = "block"; }
+        var catReq = {
+          server: xt.server,
+          username: xt.username,
+          password: xt.password,
+          kind: isSer ? "series" : "vod",
+          query: baseTitle,
+          offset: 0,
+          limit: 25
+        };
+        fetch(serviceUrl + "/xtreamCatalog?q=" + encodeURIComponent(JSON.stringify(catReq)))
+          .then(function (r) { return r.json(); })
+          .then(function (res) {
+            if (video.__xuperHomeRequest !== requestId) return;
+            var items = res && res.returnValue && Array.isArray(res.items) ? res.items : [];
+            if (!items.length) throw new Error("Sin coincidencia");
+            var norm = function (v) {
+              return String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+            };
+            var wantNorm = norm(baseTitle);
+            var hit = items.find(function (it) { return norm(it && it.name) === wantNorm; }) ||
+                      items.find(function (it) { return norm(it && it.name).indexOf(wantNorm) >= 0; }) ||
+                      items[0];
+            if (!hit || !hit.id) throw new Error("Sin coincidencia");
+            if (!isSer) {
+              return fetch(serviceUrl + "/xtreamPlay?q=" + encodeURIComponent(JSON.stringify({
+                server: xt.server, username: xt.username, password: xt.password,
+                kind: "vod", streamId: hit.id, ext: hit.ext || "mp4", name: hit.name || baseTitle, directSource: hit.directSource || ""
+              }))).then(function (r2) { return r2.json(); });
+            }
+            return fetch(serviceUrl + "/xtreamSeriesInfo?q=" + encodeURIComponent(JSON.stringify({
+              server: xt.server, username: xt.username, password: xt.password, seriesId: String(hit.id)
+            }))).then(function (r2) { return r2.json(); }).then(function (sRes) {
+              var seasons = sRes && sRes.returnValue && Array.isArray(sRes.seasons) ? sRes.seasons : [];
+              var sPick = seasons.find(function (ss) { return parseInt(ss.season, 10) === wantSeason; }) || seasons[0];
+              var eps = sPick && Array.isArray(sPick.episodes) ? sPick.episodes : [];
+              var ePick = eps.find(function (ep) { return parseInt(ep.episodeNum, 10) === wantEp; }) || eps[wantEp - 1] || eps[0];
+              if (!ePick || !ePick.id) throw new Error("Sin capítulos");
+              return fetch(serviceUrl + "/xtreamPlay?q=" + encodeURIComponent(JSON.stringify({
+                server: xt.server, username: xt.username, password: xt.password,
+                kind: "series", streamId: String(ePick.id), ext: String(ePick.ext || "mp4").replace(/^\./, "") || "mp4", name: hit.name || baseTitle
+              }))).then(function (r3) { return r3.json(); });
+            });
+          })
+          .then(function (result) {
+            if (!result || video.__xuperHomeRequest !== requestId) return;
+            if (!result.returnValue || !(result.proxyPath || result.url)) throw new Error("No se pudo abrir");
+            var sEl = document.getElementById("player-status");
+            if (sEl) { sEl.textContent = ""; sEl.style.display = ""; }
+            load(video, result.proxyPath || result.url, {
+              isHls: !!result.isHls,
+              isLive: false,
+              mime: result.mime || "",
+              onError: options.onError
+            });
+          })
+          .catch(function () {
+            if (video.__xuperHomeRequest !== requestId) return;
+            reportHomeError(
+              options,
+              sawTorrent
+                ? "Este plugin devolvió un enlace torrent (infoHash). Instala un plugin HTTP/HLS/MP4 o usa tu servidor Xtream."
+                : "Ningún plugin ni tu servidor Xtream devolvió un stream para este título."
+            );
+          });
+      };
+
+      var tryBaseAt = function (idx) {
+        if (video.__xuperHomeRequest !== requestId) return;
+        if (idx >= candidateBases.length) {
+          tryXtreamFallback();
+          return;
+        }
+        var streamEndpoint = candidateBases[idx] + "/stream/" + encodeURIComponent(mType) + "/" + encodeURIComponent(mId) + ".json";
+        fetch(serviceUrl + "/customApiFetch?q=" + encodeURIComponent(JSON.stringify({ url: streamEndpoint })))
+          .then(function (r) { return r.json(); })
+          .then(function (res) {
+            if (video.__xuperHomeRequest !== requestId) return;
+            var streams = res && res.returnValue && res.data && Array.isArray(res.data.streams) ? res.data.streams : [];
+            var picked = null;
+            for (var k = 0; k < streams.length; k++) {
+              var st = streams[k];
+              if (!st) continue;
+              if (st.infoHash && !st.url) sawTorrent = true;
+              if (st.url && /^https?:\/\//i.test(String(st.url))) {
+                picked = st;
+                break;
+              }
+            }
+            if (!picked) {
+              tryBaseAt(idx + 1);
+              return;
+            }
+            var reqHdrs = picked.behaviorHints && picked.behaviorHints.proxyHeaders && picked.behaviorHints.proxyHeaders.request || {};
+            var playReq = {
+              url: String(picked.url),
+              userAgent: reqHdrs["User-Agent"] || reqHdrs["user-agent"] || "",
+              referrer: reqHdrs["Referer"] || reqHdrs["referer"] || ""
+            };
+            fetch(serviceUrl + "/iptvOrgPlay?q=" + encodeURIComponent(JSON.stringify(playReq)))
+              .then(function (r2) { return r2.json(); })
+              .then(function (result) {
+                if (video.__xuperHomeRequest !== requestId) return;
+                if (!result || !result.returnValue || !(result.proxyPath || result.url)) {
+                  tryBaseAt(idx + 1);
+                  return;
+                }
+                var status = document.getElementById("player-status");
+                if (status) { status.textContent = ""; status.style.display = ""; }
+                load(video, result.proxyPath || result.url, {
+                  isHls: !!result.isHls || /\.m3u8(?:$|[?#])/i.test(String(picked.url)),
+                  isLive: mType === "tv" || mType === "channel",
+                  mime: result.mime || "",
+                  onError: options.onError
+                });
+              })
+              .catch(function () { tryBaseAt(idx + 1); });
+          })
+          .catch(function () { tryBaseAt(idx + 1); });
+      };
+      tryBaseAt(0);
+      return;
+    }
+
     var method;
     var request;
     if (payload && payload.type === "iptv" && /^https?:\/\//i.test(String(payload.url || ""))) {

@@ -16,6 +16,7 @@
   var STORAGE_JSON_URL = "super_tv_custom_json_url";
   var STORAGE_JSON_DATA = "super_tv_custom_json_data";
   var STORAGE_JSON_TOKEN = "super_tv_custom_json_token";
+  var STORAGE_ADDON_URL = "super_tv_custom_addon_url";
   var STORAGE_ACTIVE_ID = "super_tv_active_server_id";
 
   function normalizeServer(raw) {
@@ -32,6 +33,7 @@
     var t = s.type || "xtream";
     if (t === "m3u") return "m3u|" + String(s.url || "").trim().toLowerCase();
     if (t === "json") return "json|" + String(s.url || s.id || s.name || "").trim().toLowerCase();
+    if (t === "addon") return "addon|" + String(s.url || "").trim().toLowerCase();
     return "xtream|" + normalizeServer(s.server).toLowerCase() + "|" + String(s.username || "").trim().toLowerCase();
   }
 
@@ -57,6 +59,13 @@
               id: String(it.id || ("m3u_" + (i + 1))),
               type: "m3u",
               name: String(it.name || ("Lista M3U " + (i + 1))).trim(),
+              url: String(it.url).trim()
+            });
+          } else if (t === "addon" && it.url) {
+            list.push({
+              id: String(it.id || ("addon_" + (i + 1))),
+              type: "addon",
+              name: String(it.name || ("Plugin " + (i + 1))).trim(),
               url: String(it.url).trim()
             });
           } else if (t === "json" && (it.url || it.jsonData)) {
@@ -181,6 +190,35 @@
       });
   }
 
+  function normalizeAddonManifestUrl(raw) {
+    var u = String(raw || "").trim();
+    if (!u) return "";
+    if (/^stremio:\/\//i.test(u)) u = "https://" + u.slice(10);
+    if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+    u = u.replace(/\/configure(?:[?#].*)?$/i, "");
+    if (!/\/manifest\.json(?:[?#].*)?$/i.test(u)) u = u.replace(/\/+$/, "") + "/manifest.json";
+    return u;
+  }
+
+  function validateAddonUrl(rawUrl) {
+    var mUrl = normalizeAddonManifestUrl(rawUrl);
+    if (!/^https?:\/\//i.test(mUrl)) {
+      return Promise.reject(new Error("Ingresa una URL de manifest.json válida (https://... o stremio://...)."));
+    }
+    return fetch(getServiceUrl() + "/customApiFetch?q=" + encodeURIComponent(JSON.stringify({ url: mUrl })))
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (!res || !res.returnValue || !res.data || typeof res.data !== "object") {
+          throw new Error((res && res.errorText) || "No se pudo leer el manifest.json del plugin.");
+        }
+        var m = res.data;
+        if (!m.id || !m.name) {
+          throw new Error("El archivo no parece un manifest.json válido de Addon/Plugin (faltan id y name).");
+        }
+        return { manifestUrl: mUrl, manifest: m };
+      });
+  }
+
   function isEntryActive(srv) {
     var activeId = "";
     var activeSrc = "";
@@ -200,8 +238,13 @@
       try { jUrl = localStorage.getItem(STORAGE_JSON_URL) || ""; } catch (_) {}
       return activeSrc === "json" && (srv.id === activeId || (srv.url && jUrl === srv.url));
     }
+    if (t === "addon") {
+      var aUrl = "";
+      try { aUrl = localStorage.getItem(STORAGE_ADDON_URL) || ""; } catch (_) {}
+      return activeSrc === "addon" && aUrl.trim().toLowerCase() === String(srv.url || "").trim().toLowerCase();
+    }
     var active = readActiveProfile();
-    return activeSrc !== "m3u" && activeSrc !== "json" && active && serverKey(srv) === serverKey({ type: "xtream", server: active.server, username: active.username });
+    return activeSrc !== "m3u" && activeSrc !== "json" && activeSrc !== "addon" && active && serverKey(srv) === serverKey({ type: "xtream", server: active.server, username: active.username });
   }
 
   function activateServer(srv) {
@@ -218,6 +261,9 @@
         localStorage.setItem(STORAGE_JSON_URL, srv.url || "");
         localStorage.setItem(STORAGE_JSON_TOKEN, srv.token || "");
         localStorage.setItem(STORAGE_JSON_DATA, srv.jsonData || "");
+      } else if (t === "addon") {
+        localStorage.setItem(STORAGE_SOURCE, "addon");
+        localStorage.setItem(STORAGE_ADDON_URL, srv.url || "");
       } else {
         localStorage.setItem(STORAGE_ACTIVE, JSON.stringify({
           server: normalizeServer(srv.server),
@@ -410,8 +456,8 @@
       box.innerHTML =
         '<div class="stv-sp-modal-head">' +
           '<div>' +
-            '<div class="stv-sp-modal-title">Agregar fuente (Página ' + nextNum + ')</div>' +
-            '<div class="stv-sp-modal-sub">Agrega un servidor Xtream, una lista M3U o un catálogo JSON como página nueva.</div>' +
+            '<div class="stv-sp-modal-title">Agregar fuente o plugin (Página ' + nextNum + ')</div>' +
+            '<div class="stv-sp-modal-sub">Agrega un servidor Xtream, lista M3U, API/JSON o un Plugin/Addon compatible (manifest.json).</div>' +
           '</div>' +
           '<button type="button" class="stv-sp-close" id="stv-sp-close">✕</button>' +
         '</div>' +
@@ -419,9 +465,10 @@
           '<button type="button" class="stv-sp-tab is-active" data-tab="xtream">Xtream</button>' +
           '<button type="button" class="stv-sp-tab" data-tab="m3u">Lista M3U</button>' +
           '<button type="button" class="stv-sp-tab" data-tab="json">API / JSON</button>' +
+          '<button type="button" class="stv-sp-tab" data-tab="addon">🧩 Plugin / Addon</button>' +
         '</div>' +
         '<div class="stv-sp-form">' +
-          '<label class="stv-sp-field"><span>Nombre de la página (opcional)</span><input type="text" id="stv-sp-name" placeholder="Servidor ' + nextNum + '" autocomplete="off" /></label>' +
+          '<label class="stv-sp-field"><span>Nombre de la página (opcional)</span><input type="text" id="stv-sp-name" placeholder="Servidor ' + nextNum + ' (o nombre del plugin)" autocomplete="off" /></label>' +
           '<div id="stv-sp-pane-xtream">' +
             '<label class="stv-sp-field"><span>URL del servidor Xtream</span><input type="url" id="stv-sp-url" placeholder="http://servidor:puerto" autocomplete="off" spellcheck="false" /></label>' +
             '<label class="stv-sp-field" style="margin-top:10px;"><span>Usuario</span><input type="text" id="stv-sp-user" placeholder="Tu usuario" autocomplete="off" spellcheck="false" /></label>' +
@@ -436,6 +483,24 @@
             '<div class="stv-sp-file-row">' +
               '<span>O carga un archivo .json desde tu PC:</span>' +
               '<input type="file" id="stv-sp-json-file" accept=".json,application/json" />' +
+            '</div>' +
+          '</div>' +
+          '<div id="stv-sp-pane-addon" style="display:none;">' +
+            '<label class="stv-sp-field"><span>URL del Plugin / Addon (manifest.json)</span><input type="url" id="stv-sp-addon-url" placeholder="https://ejemplo.com/manifest.json o stremio://..." autocomplete="off" spellcheck="false" /></label>' +
+            '<div style="margin-top:12px;font-size:12px;font-weight:700;color:#cbd5e1;letter-spacing:.3px;">PLUGINS OFICIALES DE CATÁLOGO (1 CLIC)</div>' +
+            '<div id="stv-sp-addon-presets" style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);">' +
+                '<div><div style="font-size:13px;font-weight:700;color:#fff;">🎬 Cinemeta (Oficial)</div><div style="font-size:11px;color:#94a3b8;">Catálogo de películas y series populares + episodios</div></div>' +
+                '<button type="button" class="stv-sp-btn-sec stv-addon-quick" data-addon-url="https://v3-cinemeta.strem.io/manifest.json" data-addon-name="🧩 Cinemeta" style="padding:5px 10px;font-size:12px;white-space:nowrap;">Instalar</button>' +
+              '</div>' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);">' +
+                '<div><div style="font-size:13px;font-weight:700;color:#fff;">🎌 Anime Kitsu</div><div style="font-size:11px;color:#94a3b8;">Catálogo de Anime en tendencia + temporadas y capítulos</div></div>' +
+                '<button type="button" class="stv-sp-btn-sec stv-addon-quick" data-addon-url="https://anime-kitsu.strem.fun/manifest.json" data-addon-name="🧩 Anime Kitsu" style="padding:5px 10px;font-size:12px;white-space:nowrap;">Instalar</button>' +
+              '</div>' +
+            '</div>' +
+            '<div id="stv-sp-addon-installed" style="margin-top:10px;"></div>' +
+            '<div class="stv-sp-file-row" style="margin-top:8px;opacity:.85;font-size:11.5px;">' +
+              'Para reproducir títulos de catálogos de plugins, agrega también un plugin de streams HTTP/HLS/MP4 mediante su URL de manifest.json.' +
             '</div>' +
           '</div>' +
           '<div class="stv-sp-msg" id="stv-sp-msg"></div>' +
@@ -462,6 +527,7 @@
         document.getElementById("stv-sp-pane-xtream").style.display = currentTab === "xtream" ? "" : "none";
         document.getElementById("stv-sp-pane-m3u").style.display = currentTab === "m3u" ? "" : "none";
         document.getElementById("stv-sp-pane-json").style.display = currentTab === "json" ? "" : "none";
+        document.getElementById("stv-sp-pane-addon").style.display = currentTab === "addon" ? "" : "none";
         msgEl.className = "stv-sp-msg";
         msgEl.textContent = "";
       });
@@ -479,6 +545,55 @@
         };
         reader.readAsText(f, "utf-8");
       });
+
+      /* Lista de plugins instalados y botones de instalación en 1 clic */
+      var installedBox = document.getElementById("stv-sp-addon-installed");
+      var renderInstalledAddons = function () {
+        if (!installedBox) return;
+        var addons = readServers().filter(function (s) { return s && s.type === "addon"; });
+        if (!addons.length) {
+          installedBox.innerHTML = "";
+          return;
+        }
+        var html = '<div style="font-size:12px;font-weight:700;color:#cbd5e1;margin-bottom:5px;">PLUGINS INSTALADOS (' + addons.length + ')</div>';
+        for (var ai = 0; ai < addons.length; ai++) {
+          var ad = addons[ai];
+          html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-radius:8px;background:rgba(229,9,20,.08);border:1px solid rgba(229,9,20,.25);margin-bottom:5px;">' +
+            '<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#f8fafc;">' + escapeHtml(ad.name || "Plugin") + '</div>' +
+            '<button type="button" class="stv-sp-btn-sec stv-addon-del" data-addon-id="' + escapeHtml(ad.id) + '" style="padding:3px 8px;font-size:11px;">Quitar</button>' +
+          '</div>';
+        }
+        installedBox.innerHTML = html;
+      };
+      renderInstalledAddons();
+
+      if (installedBox) {
+        installedBox.addEventListener("click", function (ev) {
+          var delBtn = ev.target && ev.target.closest ? ev.target.closest(".stv-addon-del") : null;
+          if (!delBtn) return;
+          var delId = delBtn.getAttribute("data-addon-id");
+          var nextList = readServers().filter(function (s) { return s.id !== delId; });
+          saveServers(nextList);
+          renderInstalledAddons();
+          renderBar();
+        });
+      }
+
+      var presetsBox = document.getElementById("stv-sp-addon-presets");
+      if (presetsBox) {
+        presetsBox.addEventListener("click", function (ev) {
+          var qBtn = ev.target && ev.target.closest ? ev.target.closest(".stv-addon-quick") : null;
+          if (!qBtn) return;
+          var qUrl = qBtn.getAttribute("data-addon-url") || "";
+          var qName = qBtn.getAttribute("data-addon-name") || "";
+          var urlInp = document.getElementById("stv-sp-addon-url");
+          var nameInp = document.getElementById("stv-sp-name");
+          if (urlInp) urlInp.value = qUrl;
+          if (nameInp && !nameInp.value.trim()) nameInp.value = qName;
+          var sb = document.getElementById("stv-sp-save");
+          if (sb) sb.click();
+        });
+      }
 
       var saveBtn = document.getElementById("stv-sp-save");
       saveBtn.addEventListener("click", function () {
@@ -551,6 +666,34 @@
             saveBtn.textContent = "Validar y agregar Página " + nextNum;
             msgEl.className = "stv-sp-msg is-err";
             msgEl.textContent = (err && err.message) || "No se pudo cargar esa lista M3U.";
+          });
+          return;
+        }
+
+        if (currentTab === "addon") {
+          var addonUrl = String(document.getElementById("stv-sp-addon-url").value || "").trim();
+          if (!addonUrl) {
+            msgEl.className = "stv-sp-msg is-err";
+            msgEl.textContent = "Ingresa la URL del manifest.json del plugin/addon.";
+            return;
+          }
+          saveBtn.disabled = true;
+          saveBtn.textContent = "Validando plugin…";
+          msgEl.className = "stv-sp-msg";
+          msgEl.textContent = "Leyendo manifest.json del plugin…";
+          validateAddonUrl(addonUrl).then(function (info) {
+            var mName = info && info.manifest && info.manifest.name ? String(info.manifest.name) : ("Plugin " + nextNum);
+            finishSave({
+              id: "addon_" + Date.now(),
+              type: "addon",
+              name: rawName || ("🧩 " + mName),
+              url: info.manifestUrl
+            });
+          }).catch(function (err) {
+            saveBtn.disabled = false;
+            saveBtn.textContent = "Validar y agregar Página " + nextNum;
+            msgEl.className = "stv-sp-msg is-err";
+            msgEl.textContent = (err && err.message) || "No se pudo validar ese plugin.";
           });
           return;
         }

@@ -11,8 +11,9 @@
        5) iTunes Apple CDN (WebP 300x450 ligero para Películas y respaldo)
      ========================================================================== */
 
-  var STORE_KEY = "super_tv_poster_cache_v1";
+  var STORE_KEY = "super_tv_poster_cache_v2";
   var cache = Object.create(null);
+  var failedUrls = Object.create(null);
   var pending = Object.create(null);
   var queue = [];
   var active = 0;
@@ -45,7 +46,7 @@
   function cleanSearchTitle(raw) {
     return String(raw || "")
       .replace(/\[[^\]]*\]|\([^)]*\)/g, " ")
-      .replace(/\b(?:T\d+|S\d{1,2}(?:E\d{1,2})?|Temp(?:orada)?\.?\s*\d+|Season\s*\d+|4K|UHD|FHD|HD|1080p|720p|LATINO|LAT|SPANISH|ESP|SUB|DUAL|CAM|WEB-DL)\b/gi, " ")
+      .replace(/\b(?:T\d+|S\d{1,2}(?:E\d{1,2})?|Temp(?:orada)?\.?\s*\d+|Season\s*\d+|4K|UHD|FHD|HD|1080p|720p|LATINO|LAT|SPANISH|ESP|ESPA[ÑN]OL|CASTELLANO|SUBTITULADO|DOBLADO|AUDIO|SUB|DUAL|CAM|WEB-DL)\b/gi, " ")
       .replace(/\b(?:19|20)\d{2}\b/g, " ")
       .replace(/[:|·•\-_]+/g, " ")
       .replace(/\s+/g, " ")
@@ -259,30 +260,41 @@
     }
   }
 
-  function runLookup(item, card, force) {
+  function runLookup(item, card, force, failedSrc) {
     if (!item || !card) return;
     if (!force && card.getAttribute("data-poster-search") !== "true") return;
     if (/live|channel|canal/i.test(String(item.kind || "") + " " + String(item.type || ""))) {
       card.removeAttribute("data-poster-search");
       return;
     }
+    var bad = String(failedSrc || "").trim();
+    if (bad) failedUrls[bad] = true;
+    var origPoster = imageUrl(posterOf(item));
+    if (force && origPoster) failedUrls[origPoster] = true;
+
     var title = String(item.title || item.name || item.alias || "").trim();
     var key = normalizeTitle(title);
     if (!key) {
       card.removeAttribute("data-poster-search");
       return;
     }
-    var local = findLocalPoster(item, key);
-    if (local) {
-      cache[key] = local;
-      card.removeAttribute("data-poster-search");
-      showPoster(card, local);
-      return;
+    if (!force) {
+      var local = findLocalPoster(item, key);
+      if (local && !failedUrls[local]) {
+        cache[key] = local;
+        card.removeAttribute("data-poster-search");
+        showPoster(card, local);
+        return;
+      }
     }
     if (Object.prototype.hasOwnProperty.call(cache, key)) {
-      card.removeAttribute("data-poster-search");
-      if (cache[key]) showPoster(card, cache[key]);
-      return;
+      var cachedUrl = cache[key];
+      if (!cachedUrl || !failedUrls[cachedUrl]) {
+        card.removeAttribute("data-poster-search");
+        if (cachedUrl) showPoster(card, cachedUrl);
+        return;
+      }
+      delete cache[key];
     }
     if (pending[key]) {
       pending[key].cards.push(card);
@@ -301,23 +313,27 @@
     img.dataset.autoRescued = "1";
     var card = img.closest ? img.closest(".poster, .poster-card") : null;
     if (card && card._item) {
-      runLookup(card._item, card, true);
+      runLookup(card._item, card, true, img.currentSrc || img.src || "");
     }
   }, true);
 
-  /* Barrido ligero en tiempo real para tarjetas visibles que quedaron en "Imagen no disponible" */
+  /* Barrido ligero en tiempo real para tarjetas visibles que quedaron rotas o en "Imagen no disponible" */
   setInterval(function () {
-    var broken = document.querySelectorAll(".poster.is-img-error, .poster.is-no-poster, .poster-card.is-img-error, .poster-card.is-no-poster");
-    if (!broken || !broken.length) return;
     var vh = window.innerHeight || 1080;
     var vw = window.innerWidth || 1920;
-    for (var i = 0; i < broken.length; i++) {
-      var c = broken[i];
+    var candidates = document.querySelectorAll(".poster, .poster-card");
+    if (!candidates || !candidates.length) return;
+    for (var i = 0; i < candidates.length; i++) {
+      var c = candidates[i];
       if (!c._item || c.dataset.autoRescuedCard === "1") continue;
+      var img = c.querySelector("img.p-img");
+      var isBrokenClass = c.classList.contains("is-img-error") || c.classList.contains("is-no-poster");
+      var isBrokenImg = !!(img && img.getAttribute("src") && img.complete && img.naturalWidth === 0);
+      if (!isBrokenClass && !isBrokenImg) continue;
       var r = c.getBoundingClientRect();
       if (r.width <= 0 || r.bottom < -120 || r.top > vh + 400 || r.right < -120 || r.left > vw + 300) continue;
       c.dataset.autoRescuedCard = "1";
-      runLookup(c._item, c, true);
+      runLookup(c._item, c, true, img ? (img.currentSrc || img.src || "") : "");
     }
   }, 1200);
 
