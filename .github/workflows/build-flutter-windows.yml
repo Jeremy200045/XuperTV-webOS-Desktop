@@ -1,0 +1,59 @@
+name: Build Super TV Flutter (Windows x64)
+
+on:
+  push:
+    branches:
+      - flutter-prototype
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout prototype branch
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Windows desktop runner files
+        shell: pwsh
+        run: |
+          flutter config --enable-windows-desktop
+          flutter create --platforms=windows --project-name super_tv_flutter --org com.supertv .
+          if (Test-Path "test\widget_test.dart") { Remove-Item "test\widget_test.dart" -Force }
+          git checkout -- pubspec.yaml lib/ README.md .gitignore
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build Windows Release (.exe)
+        run: flutter build windows --release
+
+      - name: Package SuperTV-Flutter-Windows-x64.zip
+        shell: pwsh
+        run: |
+          $releaseDir = "build\windows\x64\runner\Release"
+          if (-not (Test-Path $releaseDir)) {
+            throw "Release directory not found: $releaseDir"
+          }
+          $outDir = "dist\SuperTV-Flutter-Windows-x64"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          Copy-Item -Path "$releaseDir\*" -Destination $outDir -Recurse -Force
+          $bat = "@echo off`r`nstart `"`" `"%~dp0super_tv_flutter.exe`"`r`n"
+          Set-Content -Path "$outDir\INICIAR-SUPER-TV-FLUTTER.bat" -Value $bat -Encoding ASCII
+          Compress-Archive -Path "$outDir\*" -DestinationPath "dist\SuperTV-Flutter-Windows-x64.zip" -Force
+          Get-Item "dist\SuperTV-Flutter-Windows-x64.zip" | Select-Object Name, Length
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperTV-Flutter-Windows-x64
+          path: dist/SuperTV-Flutter-Windows-x64.zip
+          retention-days: 14
