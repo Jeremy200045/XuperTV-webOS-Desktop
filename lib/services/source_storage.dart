@@ -163,25 +163,26 @@ class SourceStorage {
     return const [
       MediaItem(
         id: 'demo_bbb_hls',
-        title: 'Big Buck Bunny (Demo 1080p 60fps HLS)',
+        title: 'Big Buck Bunny (Demo 1080p 60fps)',
         kind: MediaKind.movie,
         sourceId: 'demo',
         sourceName: 'Demo GPU',
-        group: 'Demo 60fps',
+        group: 'Infantiles',
         posterUrl:
             'https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/Big_buck_bunny_poster_big.jpg/440px-Big_buck_bunny_poster_big.jpg',
         streamUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
         description:
             'Stream HLS de prueba para verificar arranque instantáneo y aceleración GPU con libmpv.',
         year: '2008',
+        isKids: true,
       ),
       MediaItem(
         id: 'demo_sintel_mp4',
-        title: 'Sintel (Demo HD MP4)',
+        title: 'Sintel (Demo HD)',
         kind: MediaKind.movie,
         sourceId: 'demo',
         sourceName: 'Demo GPU',
-        group: 'Demo HD',
+        group: 'Aventura / Anime',
         posterUrl:
             'https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/Sintel_poster.jpg/440px-Sintel_poster.jpg',
         streamUrl:
@@ -189,14 +190,15 @@ class SourceStorage {
         description:
             'Cortometraje Open Movie en MP4 directo para probar búsqueda instantánea y sincronización A/V.',
         year: '2010',
+        isAnime: true,
       ),
       MediaItem(
         id: 'demo_tos_mp4',
-        title: 'Tears of Steel (Demo HD MP4)',
+        title: 'Tears of Steel (Demo HD)',
         kind: MediaKind.movie,
         sourceId: 'demo',
         sourceName: 'Demo GPU',
-        group: 'Demo HD',
+        group: 'Ciencia Ficción',
         posterUrl:
             'https://upload.wikimedia.org/wikipedia/commons/thumb/7/70/Tears_of_Steel_poster.jpg/440px-Tears_of_Steel_poster.jpg',
         streamUrl:

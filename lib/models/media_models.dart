@@ -83,6 +83,7 @@ class MediaItem {
   final String sourceId;
   final String sourceName;
   final String? posterUrl;
+  final String? backdropUrl;
   final String? group;
   final String? streamUrl;
   final Map<String, String> httpHeaders;
@@ -92,6 +93,10 @@ class MediaItem {
   final String? stremioType;
   final String? stremioBaseUrl;
   final String? xtreamSeriesId;
+  final String? backendContentId;
+  final bool isBackendItem;
+  final bool isAnime;
+  final bool isKids;
 
   const MediaItem({
     required this.id,
@@ -100,6 +105,7 @@ class MediaItem {
     required this.sourceId,
     required this.sourceName,
     this.posterUrl,
+    this.backdropUrl,
     this.group,
     this.streamUrl,
     this.httpHeaders = const {},
@@ -109,7 +115,16 @@ class MediaItem {
     this.stremioType,
     this.stremioBaseUrl,
     this.xtreamSeriesId,
+    this.backendContentId,
+    this.isBackendItem = false,
+    this.isAnime = false,
+    this.isKids = false,
   });
+
+  String get categoryLabel {
+    final g = (group ?? '').trim();
+    return g.isEmpty ? 'General' : g;
+  }
 }
 
 class SeriesEpisode {
@@ -120,6 +135,8 @@ class SeriesEpisode {
   final String streamUrl;
   final String? thumbnailUrl;
   final String? overview;
+  final String? backendContentId;
+  final String? backendSeriesId;
 
   const SeriesEpisode({
     required this.id,
@@ -129,6 +146,8 @@ class SeriesEpisode {
     required this.streamUrl,
     this.thumbnailUrl,
     this.overview,
+    this.backendContentId,
+    this.backendSeriesId,
   });
 }
 

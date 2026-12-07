@@ -21,7 +21,27 @@ class CatalogLoadResult {
 
 class CatalogService {
   final http.Client _client = http.Client();
-  static const _userAgent = 'SuperTV-Flutter/0.1 (libmpv)';
+  static const _userAgent = 'SuperTV-Flutter/0.2 (libmpv)';
+
+  static final RegExp _animePattern = RegExp(
+    r'\b(anime|anim[eé]|crunchyroll|shonen|seinen|isekai|dragon ball|naruto|one piece|pok[eé]mon|digimon|demon slayer|kimetsu|jujutsu|attack on titan|shingeki|evangelion|chainsaw man|bleach|sakura|saint seiya|caballeros del zodiaco|studio ghibli|miyazaki|one punch|my hero academia|hunter x hunter|death note|fullmetal|sailor moon)\b',
+    caseSensitive: false,
+  );
+
+  static final RegExp _kidsPattern = RegExp(
+    r'\b(kids?|infantil(es)?|ni[ñn]os?|dibujos?|caricaturas?|animaci[oó]n|animation|cartoon|disney|pixar|dreamworks|nickelodeon|nick jr|paw patrol|peppa|bluey|bob esponja|spongebob|looney tunes|tom y jerry|barbie|minions|frozen|toy story|familia|family)\b',
+    caseSensitive: false,
+  );
+
+  static bool detectAnime(String title, String? category) {
+    final hay = '${category ?? ''} $title';
+    return _animePattern.hasMatch(hay);
+  }
+
+  static bool detectKids(String title, String? category) {
+    final hay = '${category ?? ''} $title';
+    return _kidsPattern.hasMatch(hay);
+  }
 
   Future<CatalogLoadResult> loadAll(List<SourceConfig> sources) async {
     final live = <MediaItem>[];
@@ -77,18 +97,25 @@ class CatalogService {
     final movies = <MediaItem>[];
     final series = <MediaItem>[];
 
+    // Fetch categories + streams in parallel so every item has its real category name!
     final responses = await Future.wait([
+      _fetchJsonList('$apiBase&action=get_live_categories'),
+      _fetchJsonList('$apiBase&action=get_vod_categories'),
+      _fetchJsonList('$apiBase&action=get_series_categories'),
       _fetchJsonList('$apiBase&action=get_live_streams'),
       _fetchJsonList('$apiBase&action=get_vod_streams'),
       _fetchJsonList('$apiBase&action=get_series'),
     ]);
 
-    final liveList = responses[0];
-    final vodList = responses[1];
-    final seriesList = responses[2];
+    final liveCatMap = _buildCategoryMap(responses[0]);
+    final vodCatMap = _buildCategoryMap(responses[1]);
+    final seriesCatMap = _buildCategoryMap(responses[2]);
 
-    // Cap per source for snappy initial UI (full search still instant)
-    const maxPerSection = 600;
+    final liveList = responses[3];
+    final vodList = responses[4];
+    final seriesList = responses[5];
+
+    const maxPerSection = 1500;
 
     for (final raw in liveList.take(maxPerSection)) {
       if (raw is! Map<String, dynamic>) continue;
@@ -96,6 +123,8 @@ class CatalogService {
       if (sid.isEmpty) continue;
       final name = (raw['name'] ?? 'Canal $sid').toString().trim();
       final icon = raw['stream_icon']?.toString();
+      final catId = raw['category_id']?.toString() ?? '';
+      final catName = liveCatMap[catId] ?? source.name;
       live.add(
         MediaItem(
           id: '${source.id}_live_$sid',
@@ -104,9 +133,10 @@ class CatalogService {
           sourceId: source.id,
           sourceName: source.name,
           posterUrl: (icon != null && icon.startsWith('http')) ? icon : null,
-          group: raw['category_id']?.toString() ?? source.name,
-          // libmpv plays raw MPEG-TS (.ts) natively with instant startup!
+          group: catName,
           streamUrl: '$base/live/${source.username}/${source.password}/$sid.ts',
+          isAnime: detectAnime(name, catName),
+          isKids: detectKids(name, catName),
         ),
       );
     }
@@ -118,6 +148,8 @@ class CatalogService {
       final name = (raw['name'] ?? 'Película $sid').toString().trim();
       final ext = (raw['container_extension'] ?? 'mp4').toString().trim();
       final icon = raw['stream_icon']?.toString();
+      final catId = raw['category_id']?.toString() ?? '';
+      final catName = vodCatMap[catId] ?? 'Películas';
       movies.add(
         MediaItem(
           id: '${source.id}_vod_$sid',
@@ -126,10 +158,12 @@ class CatalogService {
           sourceId: source.id,
           sourceName: source.name,
           posterUrl: (icon != null && icon.startsWith('http')) ? icon : null,
-          group: source.name,
+          group: catName,
           rating: raw['rating']?.toString(),
           streamUrl:
               '$base/movie/${source.username}/${source.password}/$sid.$ext',
+          isAnime: detectAnime(name, catName),
+          isKids: detectKids(name, catName),
         ),
       );
     }
@@ -140,6 +174,14 @@ class CatalogService {
       if (sid.isEmpty) continue;
       final name = (raw['name'] ?? 'Serie $sid').toString().trim();
       final cover = raw['cover']?.toString();
+      final catId = raw['category_id']?.toString() ?? '';
+      final catName = seriesCatMap[catId] ?? 'Series';
+      String? backdrop;
+      final bp = raw['backdrop_path'];
+      if (bp is List && bp.isNotEmpty && bp.first is String) {
+        final first = bp.first as String;
+        if (first.startsWith('http')) backdrop = first;
+      }
       series.add(
         MediaItem(
           id: '${source.id}_series_$sid',
@@ -148,17 +190,22 @@ class CatalogService {
           sourceId: source.id,
           sourceName: source.name,
           posterUrl: (cover != null && cover.startsWith('http')) ? cover : null,
-          group: source.name,
+          backdropUrl: backdrop,
+          group: catName,
           description: raw['plot']?.toString(),
           rating: raw['rating']?.toString(),
           year: raw['releaseDate']?.toString(),
           xtreamSeriesId: sid,
+          isAnime: detectAnime(name, catName),
+          isKids: detectKids(name, catName),
         ),
       );
     }
 
     if (live.isEmpty && movies.isEmpty && series.isEmpty) {
-      warnings.add('${source.name}: Xtream no devolvió elementos (revisa credenciales o servidor).');
+      warnings.add(
+        '${source.name}: Xtream no devolvió elementos (revisa credenciales o servidor).',
+      );
     }
 
     return CatalogLoadResult(
@@ -167,6 +214,19 @@ class CatalogService {
       series: series,
       warnings: warnings,
     );
+  }
+
+  Map<String, String> _buildCategoryMap(List<dynamic> list) {
+    final map = <String, String>{};
+    for (final item in list) {
+      if (item is! Map<String, dynamic>) continue;
+      final id = item['category_id']?.toString() ?? '';
+      final name = item['category_name']?.toString().trim() ?? '';
+      if (id.isNotEmpty && name.isNotEmpty) {
+        map[id] = name;
+      }
+    }
+    return map;
   }
 
   Future<List<SeriesEpisode>> loadXtreamSeriesEpisodes(
@@ -241,7 +301,7 @@ class CatalogService {
     String? pendingGroup;
     String? pendingUserAgent;
 
-    const maxItems = 1200;
+    const maxItems = 1800;
 
     for (final rawLine in lines) {
       if (live.length >= maxItems) break;
@@ -254,11 +314,13 @@ class CatalogService {
         pendingUserAgent = _extractAttr(line, 'http-user-agent');
         pendingTitle = _extractExtinfTitle(line);
       } else if (line.startsWith('#EXTVLCOPT:http-user-agent=')) {
-        pendingUserAgent = line.substring('#EXTVLCOPT:http-user-agent='.length).trim();
+        pendingUserAgent =
+            line.substring('#EXTVLCOPT:http-user-agent='.length).trim();
       } else if (!line.startsWith('#')) {
         final title = (pendingTitle != null && pendingTitle.isNotEmpty)
             ? pendingTitle
             : 'Canal ${live.length + 1}';
+        final group = pendingGroup ?? source.name;
         live.add(
           MediaItem(
             id: '${source.id}_m3u_${live.length}',
@@ -269,12 +331,14 @@ class CatalogService {
             posterUrl: (pendingLogo != null && pendingLogo.startsWith('http'))
                 ? pendingLogo
                 : null,
-            group: pendingGroup ?? source.name,
+            group: group,
             streamUrl: line,
             httpHeaders: {
               if (pendingUserAgent != null && pendingUserAgent.isNotEmpty)
                 'User-Agent': pendingUserAgent,
             },
+            isAnime: detectAnime(title, group),
+            isKids: detectKids(title, group),
           ),
         );
         pendingTitle = null;
@@ -288,7 +352,9 @@ class CatalogService {
       live: live,
       movies: const [],
       series: const [],
-      warnings: live.isEmpty ? ['${source.name}: M3U vacío o sin canales válidos.'] : const [],
+      warnings: live.isEmpty
+          ? ['${source.name}: M3U vacío o sin canales válidos.']
+          : const [],
     );
   }
 
@@ -309,7 +375,7 @@ class CatalogService {
     final movies = <MediaItem>[];
     final series = <MediaItem>[];
 
-    for (final cat in catalogs.take(4)) {
+    for (final cat in catalogs.take(6)) {
       if (cat is! Map<String, dynamic>) continue;
       final type = (cat['type'] ?? '').toString();
       final catId = (cat['id'] ?? '').toString();
@@ -325,8 +391,9 @@ class CatalogService {
         final metas = (cJson['metas'] is List<dynamic>)
             ? (cJson['metas'] as List<dynamic>)
             : <dynamic>[];
+        final catName = (cat['name'] ?? source.name).toString();
 
-        for (final m in metas.take(80)) {
+        for (final m in metas.take(100)) {
           if (m is! Map<String, dynamic>) continue;
           final id = (m['id'] ?? '').toString();
           final title = (m['name'] ?? id).toString();
@@ -334,6 +401,9 @@ class CatalogService {
           final kind = type == 'tv'
               ? MediaKind.live
               : (type == 'series' ? MediaKind.series : MediaKind.movie);
+          final genres = (m['genres'] is List)
+              ? (m['genres'] as List).join(' ')
+              : '';
           final item = MediaItem(
             id: id,
             title: title,
@@ -341,11 +411,14 @@ class CatalogService {
             sourceId: source.id,
             sourceName: source.name,
             posterUrl: m['poster']?.toString(),
-            group: (cat['name'] ?? source.name).toString(),
+            backdropUrl: m['background']?.toString(),
+            group: catName,
             description: m['description']?.toString(),
             year: m['releaseInfo']?.toString(),
             stremioType: type,
             stremioBaseUrl: baseUrl,
+            isAnime: detectAnime(title, '$catName $genres'),
+            isKids: detectKids(title, '$catName $genres'),
           );
           if (kind == MediaKind.live) {
             live.add(item);
@@ -436,8 +509,6 @@ class CatalogService {
     return regex.firstMatch(line)?.group(1)?.trim();
   }
 
-  /// Quote-aware comma scanner (avoids breaking on commas inside
-  /// `http-user-agent="... (KHTML, like Gecko) ..."`).
   static String _extractExtinfTitle(String line) {
     var inQuotes = false;
     var lastComma = -1;
