@@ -137,7 +137,10 @@ class _HomeShellState extends State<HomeShell> {
 
     final ok = await _backend.start();
     if (mounted) {
-      setState(() => _backendConnected = ok);
+      setState(() {
+        _backendConnected = ok;
+        if (ok) _selectedSourceId = 'supertv_local';
+      });
     }
     await _reloadCatalog();
   }
@@ -413,6 +416,7 @@ class _HomeShellState extends State<HomeShell> {
               title: item.title,
               subtitle: '${item.categoryLabel} • Super TV GPU',
               streamUrl: resolved.url,
+              fallbackUrl: resolved.fallbackUrl,
               httpHeaders: resolved.headers,
               isLive: item.kind == MediaKind.live,
             ),
@@ -769,9 +773,13 @@ class _HomeShellState extends State<HomeShell> {
                               label: _backendConnected
                                   ? 'Página 1 · Super TV Completo'
                                   : 'Todos (${enabledSources.length})',
-                              active: _selectedSourceId == null,
-                              onTap: () =>
-                                  setState(() => _selectedSourceId = null),
+                              active: _backendConnected
+                                  ? _selectedSourceId == 'supertv_local'
+                                  : _selectedSourceId == null,
+                              onTap: () => setState(
+                                () => _selectedSourceId =
+                                    _backendConnected ? 'supertv_local' : null,
+                              ),
                             ),
                             for (var i = 0; i < enabledSources.length; i++)
                               Padding(
@@ -837,7 +845,7 @@ class _HomeShellState extends State<HomeShell> {
                 ),
               ),
 
-              if (_warnings.isNotEmpty)
+              if (_warnings.isNotEmpty && !_backendConnected)
                 Container(
                   width: double.infinity,
                   color: const Color(0xFF28161B),

@@ -9,6 +9,7 @@ class PlayerScreen extends StatefulWidget {
   final String title;
   final String? subtitle;
   final String streamUrl;
+  final String? fallbackUrl;
   final Map<String, String> httpHeaders;
   final bool isLive;
 
@@ -17,6 +18,7 @@ class PlayerScreen extends StatefulWidget {
     required this.title,
     this.subtitle,
     required this.streamUrl,
+    this.fallbackUrl,
     this.httpHeaders = const {},
     this.isLive = false,
   });
@@ -36,6 +38,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _hideTimer;
   int? _firstFrameMs;
   String? _errorMessage;
+  bool _triedFallback = false;
 
   bool _isPlaying = false;
   bool _isBuffering = true;
@@ -132,30 +135,52 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _subs.add(
       _player.stream.error.listen((err) {
         if (!mounted || err.trim().isEmpty) return;
+        if (!_triedFallback &&
+            widget.fallbackUrl != null &&
+            widget.fallbackUrl!.isNotEmpty) {
+          _triedFallback = true;
+          _openMedia(overrideUrl: widget.fallbackUrl);
+          return;
+        }
         setState(() => _errorMessage = err);
       }),
     );
   }
 
-  Future<void> _openMedia() async {
-    _connectWatch.start();
+  Future<void> _openMedia({String? overrideUrl}) async {
+    _connectWatch
+      ..reset()
+      ..start();
     try {
       final platform = _player.platform;
+      final ua = widget.httpHeaders['User-Agent'] ??
+          widget.httpHeaders['user-agent'] ??
+          'VLC/3.0.20 LibVLC/3.0.20';
       if (platform is NativePlayer) {
-        // Hardware decoding + smooth TV deinterlacing + fast network startup
+        // Hardware decoding + smooth TV deinterlacing + Xtream-friendly User-Agent
         await platform.setProperty('hwdec', 'auto-safe');
         await platform.setProperty('deinterlace', 'auto');
+        await platform.setProperty('user-agent', ua);
+        await platform.setProperty('tls-verify', 'no');
         await platform.setProperty('cache', 'yes');
         await platform.setProperty('demuxer-max-bytes', '64MiB');
-        await platform.setProperty('demuxer-readahead-secs', widget.isLive ? '6' : '20');
-        await platform.setProperty('network-timeout', '12');
+        await platform.setProperty(
+          'demuxer-readahead-secs',
+          widget.isLive ? '6' : '20',
+        );
+        await platform.setProperty('network-timeout', '15');
         await platform.setProperty('audio-delay', '0');
         await platform.setProperty('sub-delay', '0');
       }
+      final targetUrl = overrideUrl ?? widget.streamUrl;
+      final mergedHeaders = <String, String>{
+        'User-Agent': ua,
+        ...widget.httpHeaders,
+      };
       await _player.open(
         Media(
-          widget.streamUrl,
-          httpHeaders: widget.httpHeaders.isEmpty ? null : widget.httpHeaders,
+          targetUrl,
+          httpHeaders: mergedHeaders,
         ),
         play: true,
       );

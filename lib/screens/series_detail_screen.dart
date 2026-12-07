@@ -101,6 +101,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
             title: '${widget.series.title} • T${ep.season}E${ep.episode}',
             subtitle: ep.title,
             streamUrl: resolved.url,
+            fallbackUrl: resolved.fallbackUrl,
             httpHeaders: resolved.headers,
           ),
         ),
