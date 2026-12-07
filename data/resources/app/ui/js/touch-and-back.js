@@ -173,6 +173,10 @@
     }
 
     setInterval(function () {
+      var sp = document.getElementById("screen-player");
+      var isFullVideo = !!(sp && sp.classList.contains("is-active") && !sp.classList.contains("is-mini"));
+      document.body.classList.toggle("stv-video-fullscreen", isFullVideo);
+      if (isFullVideo) return;
       syncBackButton();
       bindHorizontalDrag("#home-tabs");
       bindHorizontalDrag(".stv-sp-rail");

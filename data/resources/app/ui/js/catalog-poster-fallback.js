@@ -319,6 +319,9 @@
 
   /* Barrido ligero en tiempo real para tarjetas visibles que quedaron rotas o en "Imagen no disponible" */
   setInterval(function () {
+    /* Cero trabajo DOM mientras se reproduce video en pantalla completa (60 fps fluidos) */
+    var sp = document.getElementById("screen-player");
+    if (sp && sp.classList.contains("is-active") && !sp.classList.contains("is-mini")) return;
     var vh = window.innerHeight || 1080;
     var vw = window.innerWidth || 1920;
     var candidates = document.querySelectorAll(".poster, .poster-card");

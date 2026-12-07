@@ -1134,7 +1134,20 @@
         if (state.phase === "LOADING" && (state.realElapsedSec >= 0.4 || curRaw >= 0.4)) {
           state.phase = "PLAYING";
         }
+        /* Precarga silenciosa del siguiente capítulo cuando faltan <= 90s (cambio instantáneo) */
+        if (state.phase === "PLAYING" && state.durationSec > 180 && state.preloadedUid !== state.episodeUid) {
+          var remSec = state.durationSec - getCurrentSec();
+          if (remSec > 5 && remSec <= 90) {
+            state.preloadedUid = state.episodeUid;
+            try {
+              var br = getAppBridge();
+              if (br && typeof br.preloadNext === "function") br.preloadNext();
+            } catch (_) {}
+          }
+        }
       }
+      /* Cero repintados DOM cuando el HUD está oculto durante reproducción fluida */
+      if (overlay && overlay.classList.contains("is-hidden") && !video.paused && !state.dragging) return;
       renderBar();
     });
 

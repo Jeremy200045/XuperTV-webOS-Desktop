@@ -11,10 +11,10 @@ const gpuProfilePath = path.join(app.getPath("userData"), "gpu-profile.json");
 function readVideoProfile() {
   try {
     const raw = JSON.parse(fs.readFileSync(gpuProfilePath, "utf8"));
-    const p = String(raw && raw.profile || "nvidia").trim();
+    const p = String(raw && raw.profile || "auto").trim();
     if (VALID_VIDEO_PROFILES.includes(p)) return p;
   } catch (_) {}
-  return "nvidia";
+  return "auto";
 }
 function writeVideoProfile(profile) {
   const safe = VALID_VIDEO_PROFILES.includes(profile) ? profile : "auto";
@@ -45,10 +45,14 @@ if (activeVideoProfile === "nvidia") {
   app.commandLine.appendSwitch("disable-gpu-vsync");
   app.commandLine.appendSwitch("use-angle", "swiftshader");
 } else {
-  app.commandLine.appendSwitch("use-angle", "d3d11");
+  if (process.platform === "win32") {
+    app.commandLine.appendSwitch("use-angle", "d3d11");
+    app.commandLine.appendSwitch("enable-features", "D3D11VideoDecoder,MediaFoundationVideoDecoder");
+  } else if (process.platform === "linux") {
+    app.commandLine.appendSwitch("enable-features", "VaapiVideoDecoder,VaapiVideoDecodeLinuxGL");
+  }
   app.commandLine.appendSwitch("enable-gpu-compositing");
   app.commandLine.appendSwitch("enable-accelerated-video-decode");
-  app.commandLine.appendSwitch("enable-features", "D3D11VideoDecoder,MediaFoundationVideoDecoder");
 }
 app.commandLine.appendSwitch("disk-cache-size", "268435456");
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");

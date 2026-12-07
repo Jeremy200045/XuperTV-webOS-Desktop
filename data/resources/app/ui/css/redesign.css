@@ -1886,3 +1886,13 @@ body.stv-touch-device .stv-sp-action {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
+
+/* Aislar completamente el DOM de fondo durante video en pantalla completa (cero repintados GPU) */
+body.stv-video-fullscreen #screen-home,
+body.stv-video-fullscreen #screen-detail,
+body.stv-video-fullscreen #screen-search,
+body.stv-video-fullscreen #screen-settings,
+body.stv-video-fullscreen #stv-server-pages-bar {
+  content-visibility: hidden !important;
+  pointer-events: none !important;
+}
