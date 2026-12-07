@@ -157,6 +157,121 @@ class SuperTvBackend {
     return const {};
   }
 
+  Future<Map<String, dynamic>> resetIdentity() async {
+    return _call('setSession', {'action': 'reset'}, timeoutSec: 20);
+  }
+
+  Future<Map<String, dynamic>> useSharedAccount() async {
+    return _call('setSession', {'action': 'shared'}, timeoutSec: 20);
+  }
+
+  Future<Map<String, dynamic>> setBearer(String bearer) async {
+    return _call('setBearer', {'bearer': bearer.trim()}, timeoutSec: 15);
+  }
+
+  Future<Map<String, dynamic>> setProxy(String proxyUrl) async {
+    return _call('setProxy', {'url': proxyUrl.trim()}, timeoutSec: 15);
+  }
+
+  Future<Map<String, dynamic>> runNetDiag() async {
+    return _call('netdiag', const {}, timeoutSec: 25);
+  }
+
+  Future<List<MediaItem>> loadRadioStations() async {
+    if (!_ready) return const [];
+    try {
+      final data = await _call('radioStations', const {}, timeoutSec: 15);
+      final list = data['stations'] ?? data['items'];
+      if (list is! List<dynamic>) return const [];
+      return list.whereType<Map<String, dynamic>>().map((s) {
+        final name = (s['name'] ?? s['title'] ?? 'Radio').toString().trim();
+        final url = (s['url'] ?? s['streamUrl'] ?? '').toString().trim();
+        final logo = (s['favicon'] ?? s['logo'] ?? s['poster'])?.toString();
+        final country = (s['country'] ?? s['genre'] ?? 'Radio').toString();
+        return MediaItem(
+          id: 'radio_${url.hashCode}',
+          title: name,
+          kind: MediaKind.live,
+          sourceId: 'supertv_radio',
+          sourceName: 'Radio',
+          posterUrl: (logo != null && logo.startsWith('http')) ? logo : null,
+          group: country,
+          streamUrl: url,
+        );
+      }).where((r) => (r.streamUrl ?? '').startsWith('http')).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<MediaItem>> loadVideotecaHome() async {
+    if (!_ready) return const [];
+    try {
+      final data = await _call('videotecaHome', const {}, timeoutSec: 20);
+      final out = <MediaItem>[];
+      final rawItems = data['items'];
+      if (rawItems is List<dynamic>) {
+        for (final m in rawItems.whereType<Map<String, dynamic>>()) {
+          out.add(_mapVideotecaItem(m));
+        }
+      }
+      final sections = data['sections'] ?? data['rows'];
+      if (sections is List<dynamic>) {
+        for (final sec in sections.whereType<Map<String, dynamic>>()) {
+          final rowName = (sec['title'] ?? sec['name'] ?? 'Videoteca').toString();
+          final items = sec['items'];
+          if (items is List<dynamic>) {
+            for (final m in items.whereType<Map<String, dynamic>>()) {
+              out.add(_mapVideotecaItem(m, fallbackGroup: rowName));
+            }
+          }
+        }
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  MediaItem _mapVideotecaItem(
+    Map<String, dynamic> m, {
+    String fallbackGroup = 'Videoteca',
+  }) {
+    final id = (m['id'] ?? m['identifier'] ?? '').toString();
+    final title = (m['title'] ?? m['name'] ?? 'Sin título').toString().trim();
+    final poster = (m['poster'] ?? m['thumb'] ?? m['image'])?.toString();
+    final stream = (m['streamUrl'] ?? m['url'])?.toString();
+    return MediaItem(
+      id: 'vt_${id.isNotEmpty ? id : title.hashCode}',
+      title: title,
+      kind: MediaKind.movie,
+      sourceId: 'supertv_videoteca',
+      sourceName: 'Videoteca',
+      posterUrl: (poster != null && poster.startsWith('http')) ? poster : null,
+      group: (m['category'] ?? m['genre'] ?? fallbackGroup).toString(),
+      streamUrl: (stream != null && stream.startsWith('http')) ? stream : null,
+      description: m['description']?.toString(),
+      year: m['year']?.toString(),
+      backendContentId: id.isNotEmpty ? id : null,
+      isBackendItem: stream == null || !stream.startsWith('http'),
+    );
+  }
+
+  Future<ResolvedStream> resolveVideoteca(MediaItem item) async {
+    final data = await _call(
+      'videotecaPlay',
+      {'id': item.backendContentId ?? item.id, 'title': item.title},
+      timeoutSec: 20,
+    );
+    final url = (data['url'] ?? data['streamUrl'] ?? data['proxyPath'] ?? '')
+        .toString()
+        .trim();
+    if (!url.startsWith('http')) {
+      throw Exception(data['errorText'] ?? 'No se pudo abrir en Videoteca');
+    }
+    return ResolvedStream(url: url);
+  }
+
   Future<List<MediaItem>> loadHome({String root = 'movies', int pageNum = 1}) async {
     if (!_ready) return const [];
     try {

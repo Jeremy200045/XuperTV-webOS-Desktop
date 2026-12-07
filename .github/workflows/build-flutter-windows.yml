@@ -26,6 +26,10 @@ jobs:
           flutter create --platforms=windows --project-name super_tv_flutter --org com.supertv .
           if (Test-Path "test\widget_test.dart") { Remove-Item "test\widget_test.dart" -Force }
           git checkout -- pubspec.yaml lib/ README.md .gitignore
+          $mainCpp = "windows\runner\main.cpp"
+          if (Test-Path $mainCpp) {
+            (Get-Content $mainCpp -Raw) -replace 'L"super_tv_flutter"', 'L"Super TV para Windows"' | Set-Content $mainCpp -NoNewline
+          }
 
       - name: Install dependencies
         run: flutter pub get

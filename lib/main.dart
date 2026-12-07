@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'models/media_models.dart';
+import 'screens/add_server_dialog.dart';
 import 'screens/player_screen.dart';
 import 'screens/series_detail_screen.dart';
-import 'screens/sources_screen.dart';
+import 'screens/settings_dialog.dart';
 import 'services/catalog_service.dart';
+import 'services/history_storage.dart';
 import 'services/source_storage.dart';
 import 'services/supertv_backend.dart';
 
@@ -29,7 +31,7 @@ class SuperTvFlutterApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Super TV para Windows (Flutter GPU)',
+      title: 'Super TV para Windows',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: kBgOled,
@@ -56,9 +58,11 @@ class _HomeShellState extends State<HomeShell> {
   final SourceStorage _storage = SourceStorage();
   final CatalogService _catalog = CatalogService();
   final SuperTvBackend _backend = SuperTvBackend();
+  final HistoryStorage _historyStorage = HistoryStorage();
 
-  // 0 Inicio, 1 TV en vivo, 2 Películas, 3 Series, 4 Anime, 5 Kids, 6 Categorías, 7 Servidores
+  // 0 Inicio, 1 TV en vivo, 2 Películas, 3 Series, 4 Anime, 5 Kids, 6 Novelas, 7 Historial, 8 Videoteca/Radio
   int _tabIndex = 0;
+  bool _fullCatalogGrid = false;
   String? _selectedSourceId;
   String? _selectedCategory;
   String _searchQuery = '';
@@ -77,8 +81,13 @@ class _HomeShellState extends State<HomeShell> {
   List<MediaItem> _series = [];
   List<MediaItem> _anime = [];
   List<MediaItem> _kids = [];
+  List<MediaItem> _novelas = [];
+  List<MediaItem> _history = [];
+  List<MediaItem> _videoteca = [];
+  List<MediaItem> _radio = [];
   List<MediaItem> _remoteSearchResults = [];
-  List<String> _warnings = [];
+
+  int _videotecaSubTab = 0; // 0 Videoteca, 1 Radio
 
   // Backend pagination state
   int _moviesPage = 1;
@@ -130,8 +139,10 @@ class _HomeShellState extends State<HomeShell> {
 
   Future<void> _bootstrap() async {
     final saved = await _storage.loadSources();
+    final hist = await _historyStorage.loadHistory();
     setState(() {
       _sources = saved;
+      _history = hist;
       _loading = true;
     });
 
@@ -155,14 +166,17 @@ class _HomeShellState extends State<HomeShell> {
     final seriesOut = <MediaItem>[];
     final animeOut = <MediaItem>[];
     final kidsOut = <MediaItem>[];
+    final novelasOut = <MediaItem>[];
     final liveOut = <MediaItem>[];
-    final warningsOut = <String>[];
     var homeItems = <MediaItem>[];
 
-    // 1. Load FULL Super TV catalog from local backend (old + new movies, series, anime, kids, live TV!)
     if (_backendConnected) {
       final results = await Future.wait([
         _backend.loadHome(root: 'movies'),
+        _backend.loadHome(root: 'series'),
+        _backend.loadHome(root: 'anime'),
+        _backend.loadHome(root: 'kids'),
+        _backend.loadHome(root: 'novelas'),
         _backend.loadCatalogPage(postType: 'movies', page: 1),
         _backend.loadCatalogPage(postType: 'tvshows', page: 1),
         _backend.loadCatalogPage(postType: 'animes', page: 1),
@@ -171,11 +185,15 @@ class _HomeShellState extends State<HomeShell> {
       ]);
 
       homeItems = results[0] as List<MediaItem>;
-      final moviesPage = results[1] as BackendCatalogPage;
-      final seriesPage = results[2] as BackendCatalogPage;
-      final animePage = results[3] as BackendCatalogPage;
-      final kidsPage = results[4] as BackendCatalogPage;
-      final liveCats = results[5] as List<BackendCategory>;
+      final homeSeries = results[1] as List<MediaItem>;
+      final homeAnime = results[2] as List<MediaItem>;
+      final homeKids = results[3] as List<MediaItem>;
+      final homeNovelas = results[4] as List<MediaItem>;
+      final moviesPage = results[5] as BackendCatalogPage;
+      final seriesPage = results[6] as BackendCatalogPage;
+      final animePage = results[7] as BackendCatalogPage;
+      final kidsPage = results[8] as BackendCatalogPage;
+      final liveCats = results[9] as List<BackendCategory>;
 
       _moviesPage = 1;
       _moviesTotal = moviesPage.total;
@@ -187,12 +205,26 @@ class _HomeShellState extends State<HomeShell> {
       _kidsTotal = kidsPage.total;
       _liveCategories = liveCats;
 
-      moviesOut.addAll(homeItems.where((i) => i.kind == MediaKind.movie));
+      _appendUnique(moviesOut, homeItems.where((i) => i.kind == MediaKind.movie).toList());
       _appendUnique(moviesOut, moviesPage.items);
-      seriesOut.addAll(homeItems.where((i) => i.kind == MediaKind.series));
+
+      _appendUnique(seriesOut, homeSeries);
       _appendUnique(seriesOut, seriesPage.items);
+
+      _appendUnique(animeOut, homeAnime);
       _appendUnique(animeOut, animePage.items);
+
+      _appendUnique(kidsOut, homeKids);
       _appendUnique(kidsOut, kidsPage.items);
+
+      _appendUnique(novelasOut, homeNovelas);
+      if (novelasOut.isEmpty) {
+        final novSearch = await _backend.loadCatalogPage(
+          postType: 'tvshows',
+          query: 'novela',
+        );
+        _appendUnique(novelasOut, novSearch.items);
+      }
 
       if (liveCats.isNotEmpty) {
         final firstCat = liveCats.first;
@@ -205,7 +237,6 @@ class _HomeShellState extends State<HomeShell> {
       }
     }
 
-    // 2. Also load user's custom Xtream / M3U / Stremio sources
     if (_sources.where((s) => s.enabled).isNotEmpty) {
       final custom = await _catalog.loadAll(_sources);
       _appendUnique(liveOut, custom.live);
@@ -213,28 +244,16 @@ class _HomeShellState extends State<HomeShell> {
       _appendUnique(seriesOut, custom.series);
       _appendUnique(
         animeOut,
-        [...custom.movies, ...custom.series, ...custom.live]
-            .where((i) => i.isAnime)
-            .toList(),
+        [...custom.movies, ...custom.series].where((i) => i.isAnime).toList(),
       );
       _appendUnique(
         kidsOut,
-        [...custom.movies, ...custom.series, ...custom.live]
-            .where((i) => i.isKids)
-            .toList(),
+        [...custom.movies, ...custom.series].where((i) => i.isKids).toList(),
       );
-      warningsOut.addAll(custom.warnings);
     }
 
-    // Keep demo items at the end as fallback
     if (moviesOut.isEmpty) moviesOut.addAll(demoMovies);
     if (liveOut.isEmpty) liveOut.addAll(demoLive);
-    if (animeOut.isEmpty) {
-      animeOut.addAll(demoMovies.where((i) => i.isAnime));
-    }
-    if (kidsOut.isEmpty) {
-      kidsOut.addAll(demoMovies.where((i) => i.isKids));
-    }
 
     if (!mounted) return;
     setState(() {
@@ -243,10 +262,22 @@ class _HomeShellState extends State<HomeShell> {
       _series = seriesOut;
       _anime = animeOut;
       _kids = kidsOut;
+      _novelas = novelasOut;
       _live = liveOut;
-      _warnings = warningsOut;
       _loading = false;
     });
+  }
+
+  Future<void> _ensureVideotecaLoaded() async {
+    if (!_backendConnected) return;
+    if (_videoteca.isEmpty) {
+      final vt = await _backend.loadVideotecaHome();
+      if (mounted) setState(() => _videoteca = vt);
+    }
+    if (_radio.isEmpty) {
+      final rd = await _backend.loadRadioStations();
+      if (mounted) setState(() => _radio = rd);
+    }
   }
 
   void _appendUnique(List<MediaItem> target, List<MediaItem> additions) {
@@ -325,7 +356,7 @@ class _HomeShellState extends State<HomeShell> {
       }
       return;
     }
-    _searchDebounce = Timer(const Duration(milliseconds: 450), () async {
+    _searchDebounce = Timer(const Duration(milliseconds: 420), () async {
       final hits = await _backend.search(trimmed);
       if (!mounted) return;
       setState(() => _remoteSearchResults = hits);
@@ -338,7 +369,7 @@ class _HomeShellState extends State<HomeShell> {
       if (_selectedSourceId != null &&
           _selectedSourceId != 'supertv_local' &&
           !updated.any((s) => s.id == _selectedSourceId && s.enabled)) {
-        _selectedSourceId = null;
+        _selectedSourceId = _backendConnected ? 'supertv_local' : null;
       }
     });
     await _storage.saveSources(updated);
@@ -366,7 +397,48 @@ class _HomeShellState extends State<HomeShell> {
     return added;
   }
 
+  Future<void> _openAddServerModal() async {
+    final nextNum = (_backendConnected ? 2 : 1) + _sources.length;
+    final created = await showDialog<SourceConfig>(
+      context: context,
+      builder: (_) => AddServerDialog(nextPageNumber: nextNum),
+    );
+    if (created != null) {
+      final updated = [..._sources, created];
+      await _saveSources(updated);
+    }
+  }
+
+  Future<void> _removeSelectedServer() async {
+    if (_selectedSourceId == null || _selectedSourceId == 'supertv_local') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Página 1 (Servidor principal) no se puede quitar. Selecciona una página agregada para quitarla.',
+          ),
+        ),
+      );
+      return;
+    }
+    final updated = _sources.where((s) => s.id != _selectedSourceId).toList();
+    await _saveSources(updated);
+  }
+
+  Future<void> _openSettingsModal() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => SettingsDialog(
+        backend: _backend,
+        onReloadCatalog: _reloadCatalog,
+        onImportElectron: _importFromElectron,
+      ),
+    );
+  }
+
   Future<void> _openItem(MediaItem item) async {
+    final updatedHist = await _historyStorage.record(item);
+    if (mounted) setState(() => _history = updatedHist);
+
     if (item.kind == MediaKind.series) {
       if (item.isBackendItem && _backendConnected) {
         Navigator.of(context).push(
@@ -398,7 +470,34 @@ class _HomeShellState extends State<HomeShell> {
       }
     }
 
-    // Resolve via Super TV local backend and play directly in libmpv GPU!
+    if (item.sourceId == 'supertv_videoteca' &&
+        item.isBackendItem &&
+        _backendConnected) {
+      setState(() => _resolving = true);
+      try {
+        final resolved = await _backend.resolveVideoteca(item);
+        if (!mounted) return;
+        setState(() => _resolving = false);
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => PlayerScreen(
+              title: item.title,
+              subtitle: 'Videoteca • libmpv GPU',
+              streamUrl: resolved.url,
+              httpHeaders: resolved.headers,
+            ),
+          ),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _resolving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudo reproducir: $e')),
+        );
+      }
+      return;
+    }
+
     if (item.isBackendItem && _backendConnected) {
       setState(() => _resolving = true);
       try {
@@ -447,9 +546,6 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Buscando streams en plugins Stremio...')),
-    );
     final streams = await _catalog.resolveStremioStreams(item, _sources);
     if (!mounted) return;
     if (streams.isEmpty) {
@@ -539,50 +635,6 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  Future<void> _showQuickUrlDialog() async {
-    final ctrl = TextEditingController();
-    final url = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: kCardBg,
-        title: const Text('Probar URL directa con libmpv GPU'),
-        content: SizedBox(
-          width: 460,
-          child: TextField(
-            controller: ctrl,
-            decoration: const InputDecoration(
-              hintText: 'https://... (.m3u8, .mp4, .mkv, .ts)',
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: kAccentRed),
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Reproducir'),
-          ),
-        ],
-      ),
-    );
-
-    if (url != null && url.isNotEmpty && mounted) {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => PlayerScreen(
-            title: 'Stream Directo',
-            subtitle: url,
-            streamUrl: url,
-          ),
-        ),
-      );
-    }
-  }
-
   List<MediaItem> _applyBaseFilters(List<MediaItem> items) {
     final q = _searchQuery.trim().toLowerCase();
     return items.where((i) {
@@ -610,8 +662,12 @@ class _HomeShellState extends State<HomeShell> {
   void _selectTab(int idx) {
     setState(() {
       _tabIndex = idx;
+      _fullCatalogGrid = false;
       _selectedCategory = null;
     });
+    if (idx == 8) {
+      _ensureVideotecaLoaded();
+    }
   }
 
   @override
@@ -623,8 +679,8 @@ class _HomeShellState extends State<HomeShell> {
       'Series',
       'Anime',
       'Kids',
-      'Categorías',
-      'Servidores',
+      'Novelas',
+      'Historial',
     ];
 
     final enabledSources = _sources.where((s) => s.enabled).toList();
@@ -635,23 +691,23 @@ class _HomeShellState extends State<HomeShell> {
         children: [
           Column(
             children: [
-              // 1. SUPER TV TOP HEADER BAR
+              // 1. EXACT SUPER TV TOP HEADER BAR (01-inicio.jpg)
               Container(
-                height: 60,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                height: 58,
+                padding: const EdgeInsets.symmetric(horizontal: 18),
                 color: kHeaderBg,
                 child: Row(
                   children: [
                     const Text(
                       'SUPER TV',
                       style: TextStyle(
-                        fontSize: 19,
+                        fontSize: 18,
                         fontWeight: FontWeight.w900,
                         color: kAccentRed,
-                        letterSpacing: 1.1,
+                        letterSpacing: 1.0,
                       ),
                     ),
-                    const SizedBox(width: 18),
+                    const SizedBox(width: 14),
                     Expanded(
                       child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
@@ -659,13 +715,19 @@ class _HomeShellState extends State<HomeShell> {
                           children: [
                             for (var i = 0; i < navTabs.length; i++)
                               Padding(
-                                padding: const EdgeInsets.only(right: 8),
+                                padding: const EdgeInsets.only(right: 6),
                                 child: _NavPill(
                                   label: navTabs[i],
                                   active: _tabIndex == i,
                                   onTap: () => _selectTab(i),
                                 ),
                               ),
+                            const SizedBox(width: 4),
+                            _SpecialOutlinePill(
+                              label: 'Videoteca · IPTV · Radio',
+                              active: _tabIndex == 8,
+                              onTap: () => _selectTab(8),
+                            ),
                           ],
                         ),
                       ),
@@ -673,14 +735,14 @@ class _HomeShellState extends State<HomeShell> {
                     const SizedBox(width: 10),
                     if (_showSearch)
                       SizedBox(
-                        width: 230,
-                        height: 36,
+                        width: 220,
+                        height: 34,
                         child: TextField(
                           autofocus: true,
                           onChanged: _onSearchChanged,
                           style: const TextStyle(fontSize: 13),
                           decoration: InputDecoration(
-                            hintText: 'Buscar en 9,800+ títulos...',
+                            hintText: 'Buscar en 9.800+...',
                             prefixIcon: const Icon(Icons.search, size: 17),
                             suffixIcon: IconButton(
                               icon: const Icon(Icons.close, size: 16),
@@ -704,35 +766,34 @@ class _HomeShellState extends State<HomeShell> {
                     else
                       _CircleHeaderButton(
                         icon: Icons.search_rounded,
-                        tooltip: 'Buscar en todo el catálogo',
+                        tooltip: 'Buscar',
                         onTap: () => setState(() => _showSearch = true),
                       ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 7),
                     _CircleHeaderButton(
-                      icon: Icons.link_rounded,
-                      tooltip: 'Probar URL directa',
-                      onTap: _showQuickUrlDialog,
+                      icon: Icons.tune_rounded,
+                      tooltip: 'Configuración · Semilla · Proxy · Red',
+                      onTap: _openSettingsModal,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 7),
                     _CircleHeaderButton(
-                      icon: Icons.refresh_rounded,
-                      tooltip: 'Recargar catálogos',
-                      loading: _loading,
-                      onTap: _loading ? null : _reloadCatalog,
-                    ),
-                    const SizedBox(width: 12),
-                    Container(width: 1, height: 20, color: Colors.white12),
-                    const SizedBox(width: 12),
-                    const Icon(
-                      Icons.wifi_rounded,
-                      size: 18,
-                      color: Colors.white70,
+                      icon: Icons.person_outline_rounded,
+                      tooltip: 'Nueva Identidad / Sesión',
+                      onTap: _openSettingsModal,
                     ),
                     const SizedBox(width: 10),
+                    Container(width: 1, height: 18, color: Colors.white12),
+                    const SizedBox(width: 10),
+                    const Icon(
+                      Icons.wifi_rounded,
+                      size: 17,
+                      color: Colors.white70,
+                    ),
+                    const SizedBox(width: 8),
                     Text(
                       _clockText,
                       style: const TextStyle(
-                        fontSize: 16,
+                        fontSize: 15.5,
                         fontWeight: FontWeight.w500,
                         color: Colors.white,
                       ),
@@ -741,10 +802,10 @@ class _HomeShellState extends State<HomeShell> {
                 ),
               ),
 
-              // 2. SUPER TV SLIM SERVIDORES BAR
+              // 2. EXACT SUPER TV SLIM SERVIDORES BAR (01-inicio.jpg)
               Container(
-                height: 42,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                height: 38,
+                padding: const EdgeInsets.symmetric(horizontal: 18),
                 decoration: const BoxDecoration(
                   color: kServerBarBg,
                   border: Border(
@@ -757,7 +818,7 @@ class _HomeShellState extends State<HomeShell> {
                     const Text(
                       'SERVIDORES:',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w700,
                         color: Colors.white54,
                         letterSpacing: 0.7,
@@ -770,9 +831,7 @@ class _HomeShellState extends State<HomeShell> {
                         child: Row(
                           children: [
                             _ServerChip(
-                              label: _backendConnected
-                                  ? 'Página 1 · Super TV Completo'
-                                  : 'Todos (${enabledSources.length})',
+                              label: 'Página 1 · Servidor 1',
                               active: _backendConnected
                                   ? _selectedSourceId == 'supertv_local'
                                   : _selectedSourceId == null,
@@ -804,14 +863,14 @@ class _HomeShellState extends State<HomeShell> {
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFFFF8A9B),
                         side: const BorderSide(color: Color(0x66F43F5E)),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        minimumSize: const Size(0, 28),
+                        padding: const EdgeInsets.symmetric(horizontal: 11),
+                        minimumSize: const Size(0, 26),
                         textStyle: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      onPressed: () => _selectTab(7),
+                      onPressed: _openAddServerModal,
                       child: const Text('+ Agregar servidor'),
                     ),
                     const SizedBox(width: 8),
@@ -819,46 +878,19 @@ class _HomeShellState extends State<HomeShell> {
                       style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.white70,
                         side: const BorderSide(color: Colors.white24),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        minimumSize: const Size(0, 28),
+                        padding: const EdgeInsets.symmetric(horizontal: 11),
+                        minimumSize: const Size(0, 26),
                         textStyle: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      onPressed: () async {
-                        final added = await _importFromElectron();
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              added > 0
-                                  ? 'Importadas $added fuentes desde tu Super TV Electron local.'
-                                  : 'Tus fuentes locales ya estaban importadas o no se encontró custom-sources.json.',
-                            ),
-                          ),
-                        );
-                      },
-                      child: const Text('Importar Electron'),
+                      onPressed: _removeSelectedServer,
+                      child: const Text('Quitar servidor'),
                     ),
                   ],
                 ),
               ),
-
-              if (_warnings.isNotEmpty && !_backendConnected)
-                Container(
-                  width: double.infinity,
-                  color: const Color(0xFF28161B),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 5),
-                  child: Text(
-                    'Aviso: ${_warnings.join(' | ')}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        const TextStyle(color: Colors.amberAccent, fontSize: 12),
-                  ),
-                ),
 
               Expanded(
                 child: (_searchQuery.trim().length >= 2 &&
@@ -868,18 +900,63 @@ class _HomeShellState extends State<HomeShell> {
               ),
             ],
           ),
-          if (_resolving)
-            Container(
-              color: const Color(0xAA000000),
-              child: const Center(
-                child: Column(
+
+          // Floating red "Catálogo Completo / Ver las X Películas →" pill (exact 01-inicio / 04-peliculas / 05-anime)
+          if (!_fullCatalogGrid && _floatingBadgeLabel != null)
+            Positioned(
+              right: 24,
+              bottom: 20,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: kAccentRed,
+                  foregroundColor: Colors.white,
+                  elevation: 10,
+                  shadowColor: const Color(0x88F43F5E),
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 13,
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                onPressed: () => setState(() => _fullCatalogGrid = true),
+                icon: const Icon(Icons.menu_book_rounded, size: 17),
+                label: Text(_floatingBadgeLabel!),
+              ),
+            ),
+
+          if (_resolving || _loading)
+            Positioned(
+              right: 24,
+              top: 108,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xEE141620),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    CircularProgressIndicator(color: kAccentRed),
-                    SizedBox(height: 12),
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: kAccentRed,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Text(
-                      'Conectando stream para libmpv GPU...',
-                      style: TextStyle(color: Colors.white),
+                      _resolving
+                          ? 'Conectando a libmpv GPU...'
+                          : 'Cargando catálogo...',
+                      style: const TextStyle(fontSize: 12),
                     ),
                   ],
                 ),
@@ -890,9 +967,35 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  String? get _floatingBadgeLabel {
+    switch (_tabIndex) {
+      case 0:
+        final total = _moviesTotal + _seriesTotal + _animeTotal;
+        return total > 0
+            ? 'Catálogo Completo ($total+)'
+            : 'Catálogo Completo';
+      case 2:
+        return _moviesTotal > 0
+            ? 'Ver las $_moviesTotal Películas →'
+            : 'Ver todas las Películas →';
+      case 3:
+        return _seriesTotal > 0
+            ? 'Ver las $_seriesTotal Series →'
+            : 'Ver todas las Series →';
+      case 4:
+        return _animeTotal > 0
+            ? 'Ver los $_animeTotal Animes →'
+            : 'Ver todos los Animes →';
+      case 5:
+        return 'Ver todo Kids →';
+      default:
+        return null;
+    }
+  }
+
   Widget _buildSearchResults() {
     final localHits = _applyBaseFilters(
-      [..._movies, ..._series, ..._anime, ..._kids, ..._live],
+      [..._movies, ..._series, ..._anime, ..._kids, ..._novelas, ..._live],
     );
     final merged = List<MediaItem>.from(_remoteSearchResults);
     _appendUnique(merged, localHits);
@@ -902,31 +1005,12 @@ class _HomeShellState extends State<HomeShell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 3.5,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: kAccentRed,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                'Resultados para "$_searchQuery" (${merged.length})',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
+          _sectionTitle('Resultados para "$_searchQuery" (${merged.length})'),
+          const SizedBox(height: 14),
           Expanded(
             child: GridView.builder(
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 172,
+                maxCrossAxisExtent: 175,
                 childAspectRatio: 0.67,
                 crossAxisSpacing: 14,
                 mainAxisSpacing: 14,
@@ -944,51 +1028,248 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Widget _buildBody() {
+    if (_fullCatalogGrid) {
+      if (_tabIndex == 0 || _tabIndex == 2) {
+        return _buildFullGridWithCategories(
+          title: 'Películas',
+          items: _applyBaseFilters(_movies),
+          totalAvailable: _moviesTotal,
+          loadMorePostType: _backendConnected ? 'movies' : null,
+        );
+      }
+      if (_tabIndex == 3) {
+        return _buildFullGridWithCategories(
+          title: 'Series',
+          items: _applyBaseFilters(_series),
+          totalAvailable: _seriesTotal,
+          loadMorePostType: _backendConnected ? 'tvshows' : null,
+        );
+      }
+      if (_tabIndex == 4) {
+        return _buildFullGridWithCategories(
+          title: 'Anime',
+          items: _applyBaseFilters(_anime),
+          totalAvailable: _animeTotal,
+          loadMorePostType: _backendConnected ? 'animes' : null,
+        );
+      }
+      if (_tabIndex == 5) {
+        return _buildFullGridWithCategories(
+          title: 'Kids & Infantiles',
+          items: _applyBaseFilters(_kids),
+          totalAvailable: _kidsTotal,
+          loadMorePostType: _backendConnected ? 'kids' : null,
+        );
+      }
+    }
+
     switch (_tabIndex) {
       case 0:
         return _buildHome();
       case 1:
         return _buildLiveTvScreen();
       case 2:
-        return _buildSectionWithCategories(
-          title: 'Películas',
+        return _buildCuratedGenreRows(
           items: _applyBaseFilters(_movies),
-          totalAvailable: _moviesTotal,
-          loadMorePostType: _backendConnected ? 'movies' : null,
+          fallbackTitle: 'Estrenos 2026 ⭐',
         );
       case 3:
-        return _buildSectionWithCategories(
-          title: 'Series',
+        return _buildCuratedGenreRows(
           items: _applyBaseFilters(_series),
-          totalAvailable: _seriesTotal,
-          loadMorePostType: _backendConnected ? 'tvshows' : null,
+          fallbackTitle: 'Series Destacadas',
         );
       case 4:
-        return _buildCuratedShelfOrGrid(
-          title: 'Anime',
+        return _buildCuratedGenreRows(
           items: _applyBaseFilters(_anime),
-          totalAvailable: _animeTotal,
-          loadMorePostType: _backendConnected ? 'animes' : null,
-          emptyHint: 'Cargando catálogo de Anime...',
+          fallbackTitle: 'Anime',
         );
       case 5:
-        return _buildCuratedShelfOrGrid(
-          title: 'Kids & Infantiles',
+        return _buildCuratedGenreRows(
           items: _applyBaseFilters(_kids),
-          totalAvailable: _kidsTotal,
-          loadMorePostType: _backendConnected ? 'kids' : null,
-          emptyHint: 'Cargando catálogo infantil...',
+          fallbackTitle: 'Infantiles',
         );
       case 6:
-        return _buildCategoriesExplorer();
-      case 7:
-      default:
-        return SourcesScreen(
-          sources: _sources,
-          onSave: _saveSources,
-          onImportElectron: _importFromElectron,
+        return _buildCuratedGenreRows(
+          items: _applyBaseFilters(_novelas),
+          fallbackTitle: 'Novelas',
         );
+      case 7:
+        return _buildHistoryScreen();
+      case 8:
+      default:
+        return _buildVideotecaRadioScreen();
     }
+  }
+
+  Widget _buildHome() {
+    final movies = _applyBaseFilters(_movies);
+    final series = _applyBaseFilters(_series);
+    final anime = _applyBaseFilters(_anime);
+    final kids = _applyBaseFilters(_kids);
+    final featuredPool =
+        _homeFeatured.isNotEmpty ? _applyBaseFilters(_homeFeatured) : movies;
+
+    final featured = featuredPool.firstWhere(
+      (m) => m.posterUrl != null,
+      orElse: () => featuredPool.isNotEmpty
+          ? featuredPool.first
+          : SourceStorage.builtInDemoItems().first,
+    );
+
+    final groupedMovies = _groupByCategory(movies);
+    final movieRowKeys = groupedMovies.keys.take(4).toList();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(32, 16, 32, 80),
+      children: [
+        _buildHeroBanner(featured),
+        const SizedBox(height: 26),
+        if (movieRowKeys.isNotEmpty)
+          for (final rowTitle in movieRowKeys) ...[
+            _buildPosterRow(
+              title: rowTitle,
+              items: groupedMovies[rowTitle]!.take(20).toList(),
+            ),
+            const SizedBox(height: 24),
+          ]
+        else if (movies.isNotEmpty) ...[
+          _buildPosterRow(title: 'Películas 2026', items: movies.take(20).toList()),
+          const SizedBox(height: 24),
+        ],
+        if (series.isNotEmpty) ...[
+          _buildPosterRow(title: 'Series Destacadas', items: series.take(20).toList()),
+          const SizedBox(height: 24),
+        ],
+        if (anime.isNotEmpty) ...[
+          _buildPosterRow(title: 'Anime', items: anime.take(20).toList()),
+          const SizedBox(height: 24),
+        ],
+        if (kids.isNotEmpty)
+          _buildPosterRow(title: 'Infantiles', items: kids.take(20).toList()),
+      ],
+    );
+  }
+
+  Widget _buildCuratedGenreRows({
+    required List<MediaItem> items,
+    required String fallbackTitle,
+  }) {
+    final grouped = _groupByCategory(items);
+    final keys = grouped.keys.toList();
+
+    if (items.isEmpty) {
+      return const Center(
+        child: Text(
+          'Cargando contenido...',
+          style: TextStyle(color: Colors.white60),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(32, 18, 32, 84),
+      children: [
+        for (final key in keys) ...[
+          _buildPosterRow(
+            title: key == 'General' ? fallbackTitle : key,
+            items: grouped[key]!.take(24).toList(),
+          ),
+          const SizedBox(height: 26),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildFullGridWithCategories({
+    required String title,
+    required List<MediaItem> items,
+    int totalAvailable = 0,
+    String? loadMorePostType,
+  }) {
+    final grouped = _groupByCategory(items);
+    final categories = grouped.keys.toList()..sort();
+    final filtered = _selectedCategory == null
+        ? items
+        : (grouped[_selectedCategory] ?? const <MediaItem>[]);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 16, 28, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white24),
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: () => setState(() => _fullCatalogGrid = false),
+                icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                label: const Text('Volver a filas'),
+              ),
+              const SizedBox(width: 14),
+              _sectionTitle(
+                '$title (${filtered.length}${totalAvailable > filtered.length ? ' de $totalAvailable+' : ''})',
+              ),
+              const Spacer(),
+              if (loadMorePostType != null)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: kAccentRed,
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: _loadingMore
+                      ? null
+                      : () => _loadMoreForTab(loadMorePostType),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text(_loadingMore ? 'Cargando...' : 'Cargar más'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 36,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                _CategoryPill(
+                  label: 'Todas (${items.length})',
+                  active: _selectedCategory == null,
+                  onTap: () => setState(() => _selectedCategory = null),
+                ),
+                for (final cat in categories)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: _CategoryPill(
+                      label: cat,
+                      active: _selectedCategory == cat,
+                      onTap: () => setState(() => _selectedCategory = cat),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: GridView.builder(
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 175,
+                childAspectRatio: 0.67,
+                crossAxisSpacing: 14,
+                mainAxisSpacing: 14,
+              ),
+              itemCount: filtered.length,
+              itemBuilder: (ctx, i) => _SuperTvPosterCard(
+                item: filtered[i],
+                onTap: () => _openItem(filtered[i]),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildLiveTvScreen() {
@@ -1000,22 +1281,7 @@ class _HomeShellState extends State<HomeShell> {
         children: [
           Row(
             children: [
-              Container(
-                width: 3.5,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: kAccentRed,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                'TV en vivo (${channels.length} canales)',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+              _sectionTitle('TV en vivo (${channels.length} canales)'),
               if (_loadingLiveCat) ...[
                 const SizedBox(width: 14),
                 const SizedBox(
@@ -1076,72 +1342,107 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  Widget _buildHome() {
-    final movies = _applyBaseFilters(_movies);
-    final series = _applyBaseFilters(_series);
-    final anime = _applyBaseFilters(_anime);
-    final kids = _applyBaseFilters(_kids);
-    final live = _applyBaseFilters(_live);
-
-    final featuredPool =
-        _homeFeatured.isNotEmpty ? _applyBaseFilters(_homeFeatured) : movies;
-    final featured = featuredPool.firstWhere(
-      (m) => m.posterUrl != null,
-      orElse: () => featuredPool.isNotEmpty
-          ? featuredPool.first
-          : SourceStorage.builtInDemoItems().first,
+  Widget _buildHistoryScreen() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 18, 28, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _sectionTitle('Historial (${_history.length})'),
+              const Spacer(),
+              if (_history.isNotEmpty)
+                OutlinedButton(
+                  onPressed: () async {
+                    await _historyStorage.clear();
+                    if (mounted) setState(() => _history = []);
+                  },
+                  child: const Text('Limpiar historial'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: _history.isEmpty
+                ? const Center(
+                    child: Text(
+                      'Aún no has reproducido nada. Todo lo que veas aparecerá aquí.',
+                      style: TextStyle(color: Colors.white60),
+                    ),
+                  )
+                : GridView.builder(
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 175,
+                      childAspectRatio: 0.67,
+                      crossAxisSpacing: 14,
+                      mainAxisSpacing: 14,
+                    ),
+                    itemCount: _history.length,
+                    itemBuilder: (ctx, i) => _SuperTvPosterCard(
+                      item: _history[i],
+                      onTap: () => _openItem(_history[i]),
+                    ),
+                  ),
+          ),
+        ],
+      ),
     );
+  }
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(28, 16, 28, 36),
-      children: [
-        _buildHeroBanner(featured),
-        const SizedBox(height: 26),
-        if (movies.isNotEmpty) ...[
-          _buildPosterRow(
-            title: _moviesTotal > movies.length
-                ? 'Películas (${_moviesTotal.toString()}+ disponibles)'
-                : 'Películas Destacadas',
-            items: movies.take(24).toList(),
-            onSeeAll: () => _selectTab(2),
+  Widget _buildVideotecaRadioScreen() {
+    final items = _videotecaSubTab == 0 ? _videoteca : _radio;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 16, 28, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _NavPill(
+                label: 'Videoteca (${_videoteca.length})',
+                active: _videotecaSubTab == 0,
+                onTap: () => setState(() => _videotecaSubTab = 0),
+              ),
+              const SizedBox(width: 10),
+              _NavPill(
+                label: 'Radio en Vivo (${_radio.length})',
+                active: _videotecaSubTab == 1,
+                onTap: () => setState(() => _videotecaSubTab = 1),
+              ),
+            ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
+          Expanded(
+            child: items.isEmpty
+                ? const Center(
+                    child: Text(
+                      'Cargando contenido de Videoteca y Radio...',
+                      style: TextStyle(color: Colors.white60),
+                    ),
+                  )
+                : GridView.builder(
+                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: _videotecaSubTab == 1 ? 220 : 175,
+                      childAspectRatio: _videotecaSubTab == 1 ? 1.4 : 0.67,
+                      crossAxisSpacing: 14,
+                      mainAxisSpacing: 14,
+                    ),
+                    itemCount: items.length,
+                    itemBuilder: (ctx, i) => _videotecaSubTab == 1
+                        ? _LiveChannelCard(
+                            item: items[i],
+                            onTap: () => _openItem(items[i]),
+                          )
+                        : _SuperTvPosterCard(
+                            item: items[i],
+                            onTap: () => _openItem(items[i]),
+                          ),
+                  ),
+          ),
         ],
-        if (series.isNotEmpty) ...[
-          _buildPosterRow(
-            title: _seriesTotal > series.length
-                ? 'Series ($_seriesTotal+ disponibles)'
-                : 'Series Populares',
-            items: series.take(24).toList(),
-            onSeeAll: () => _selectTab(3),
-          ),
-          const SizedBox(height: 24),
-        ],
-        if (anime.isNotEmpty) ...[
-          _buildPosterRow(
-            title: _animeTotal > anime.length
-                ? 'Anime ($_animeTotal+ animes)'
-                : 'Anime',
-            items: anime.take(24).toList(),
-            onSeeAll: () => _selectTab(4),
-          ),
-          const SizedBox(height: 24),
-        ],
-        if (kids.isNotEmpty) ...[
-          _buildPosterRow(
-            title: 'Kids & Infantiles',
-            items: kids.take(24).toList(),
-            onSeeAll: () => _selectTab(5),
-          ),
-          const SizedBox(height: 24),
-        ],
-        if (live.isNotEmpty)
-          _buildPosterRow(
-            title: 'TV en vivo (${_liveCategories.length} categorías)',
-            items: live.take(24).toList(),
-            onSeeAll: () => _selectTab(1),
-          ),
-      ],
+      ),
     );
   }
 
@@ -1172,27 +1473,25 @@ class _HomeShellState extends State<HomeShell> {
               gradient: LinearGradient(
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
-                stops: [0.0, 0.48, 0.85, 1.0],
+                stops: [0.0, 0.45, 0.82, 1.0],
                 colors: [
                   Color(0xF508090D),
-                  Color(0xD808090D),
-                  Color(0x6608090D),
+                  Color(0xD408090D),
+                  Color(0x5508090D),
                   Color(0xAA08090D),
                 ],
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 28),
+            padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 26),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(
-                  featured.kind == MediaKind.live
-                      ? 'CANAL DESTACADO • LIBMPV GPU'
-                      : 'PELÍCULA DESTACADA • ${featured.categoryLabel.toUpperCase()}',
-                  style: const TextStyle(
+                const Text(
+                  'PELÍCULA DESTACADA',
+                  style: TextStyle(
                     color: kAccentRed,
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
@@ -1275,51 +1574,48 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  Widget _sectionTitle(String title) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 3.5,
+          height: 19,
+          decoration: BoxDecoration(
+            color: kAccentRed,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 19,
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildPosterRow({
     required String title,
     required List<MediaItem> items,
-    VoidCallback? onSeeAll,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Container(
-              width: 3.5,
-              height: 19,
-              decoration: BoxDecoration(
-                color: kAccentRed,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-              ),
-            ),
-            const Spacer(),
-            if (onSeeAll != null)
-              TextButton(
-                onPressed: onSeeAll,
-                style: TextButton.styleFrom(foregroundColor: Colors.white60),
-                child: const Text('Ver todo →'),
-              ),
-          ],
-        ),
+        _sectionTitle(title),
         const SizedBox(height: 14),
         SizedBox(
-          height: 232,
+          height: 252,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: items.length,
             separatorBuilder: (_, __) => const SizedBox(width: 14),
             itemBuilder: (ctx, i) => SizedBox(
-              width: 156,
+              width: 170,
               child: _SuperTvPosterCard(
                 item: items[i],
                 onTap: () => _openItem(items[i]),
@@ -1328,330 +1624,6 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildCuratedShelfOrGrid({
-    required String title,
-    required List<MediaItem> items,
-    required String emptyHint,
-    int totalAvailable = 0,
-    String? loadMorePostType,
-  }) {
-    final grouped = _groupByCategory(items);
-    final categories = grouped.keys.toList()..sort();
-
-    if (_selectedCategory != null) {
-      return _buildSectionWithCategories(
-        title: title,
-        items: items,
-        totalAvailable: totalAvailable,
-        loadMorePostType: loadMorePostType,
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 16, 28, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(child: _buildCategoryPills(categories, items.length)),
-              if (loadMorePostType != null) ...[
-                const SizedBox(width: 12),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: kAccentRed,
-                    shape: const StadiumBorder(),
-                  ),
-                  onPressed: _loadingMore
-                      ? null
-                      : () => _loadMoreForTab(loadMorePostType),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: Text(
-                    _loadingMore
-                        ? 'Cargando...'
-                        : (totalAvailable > items.length
-                            ? 'Cargar más ($totalAvailable+)'
-                            : 'Cargar más'),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: items.isEmpty
-                ? Center(
-                    child: Text(
-                      emptyHint,
-                      style: const TextStyle(color: Colors.white60),
-                    ),
-                  )
-                : ListView(
-                    children: [
-                      for (final cat in categories) ...[
-                        _buildPosterRow(
-                          title: '$cat (${grouped[cat]!.length})',
-                          items: grouped[cat]!.take(24).toList(),
-                          onSeeAll: () =>
-                              setState(() => _selectedCategory = cat),
-                        ),
-                        const SizedBox(height: 24),
-                      ],
-                    ],
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSectionWithCategories({
-    required String title,
-    required List<MediaItem> items,
-    int totalAvailable = 0,
-    String? loadMorePostType,
-  }) {
-    final grouped = _groupByCategory(items);
-    final categories = grouped.keys.toList()..sort();
-    final filtered = _selectedCategory == null
-        ? items
-        : (grouped[_selectedCategory] ?? const <MediaItem>[]);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 16, 28, 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 3.5,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: kAccentRed,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                _selectedCategory == null
-                    ? '$title (${filtered.length}${totalAvailable > filtered.length ? ' de $totalAvailable+' : ''})'
-                    : '$title · $_selectedCategory (${filtered.length})',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const Spacer(),
-              if (loadMorePostType != null)
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: kAccentRed,
-                    shape: const StadiumBorder(),
-                  ),
-                  onPressed: _loadingMore
-                      ? null
-                      : () => _loadMoreForTab(loadMorePostType),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: Text(_loadingMore ? 'Cargando...' : 'Cargar más'),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _buildCategoryPills(categories, items.length),
-          const SizedBox(height: 16),
-          Expanded(
-            child: filtered.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No hay elementos en esta categoría.',
-                      style: TextStyle(color: Colors.white60),
-                    ),
-                  )
-                : GridView.builder(
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 172,
-                      childAspectRatio: 0.67,
-                      crossAxisSpacing: 14,
-                      mainAxisSpacing: 14,
-                    ),
-                    itemCount: filtered.length,
-                    itemBuilder: (ctx, i) => _SuperTvPosterCard(
-                      item: filtered[i],
-                      onTap: () => _openItem(filtered[i]),
-                    ),
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCategoryPills(List<String> categories, int totalCount) {
-    return SizedBox(
-      height: 36,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          _CategoryPill(
-            label: 'Todas ($totalCount)',
-            active: _selectedCategory == null,
-            onTap: () => setState(() => _selectedCategory = null),
-          ),
-          for (final cat in categories)
-            Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: _CategoryPill(
-                label: cat,
-                active: _selectedCategory == cat,
-                onTap: () => setState(() => _selectedCategory = cat),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCategoriesExplorer() {
-    final all = _applyBaseFilters(
-      [..._movies, ..._series, ..._anime, ..._kids, ..._live],
-    );
-    final grouped = _groupByCategory(all);
-    final entries = grouped.entries.toList()
-      ..sort((a, b) => b.value.length.compareTo(a.value.length));
-
-    if (_selectedCategory != null) {
-      return _buildSectionWithCategories(
-        title: 'Categoría',
-        items: all,
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 18, 28, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 3.5,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: kAccentRed,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                'Todas las Categorías (${entries.length})',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: entries.isEmpty
-                ? const Center(
-                    child: Text(
-                      'Cargando categorías...',
-                      style: TextStyle(color: Colors.white60),
-                    ),
-                  )
-                : GridView.builder(
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 260,
-                      childAspectRatio: 2.1,
-                      crossAxisSpacing: 14,
-                      mainAxisSpacing: 14,
-                    ),
-                    itemCount: entries.length,
-                    itemBuilder: (ctx, idx) {
-                      final entry = entries[idx];
-                      final preview = entry.value.firstWhere(
-                        (i) => i.posterUrl != null,
-                        orElse: () => entry.value.first,
-                      );
-                      return InkWell(
-                        onTap: () =>
-                            setState(() => _selectedCategory = entry.key),
-                        borderRadius: BorderRadius.circular(14),
-                        child: Container(
-                          clipBehavior: Clip.antiAlias,
-                          decoration: BoxDecoration(
-                            color: kCardBg,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: Colors.white12),
-                          ),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              if (preview.posterUrl != null)
-                                Opacity(
-                                  opacity: 0.28,
-                                  child: Image.network(
-                                    preview.posterUrl!,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) =>
-                                        const SizedBox.shrink(),
-                                  ),
-                                ),
-                              Container(
-                                decoration: const BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.bottomLeft,
-                                    end: Alignment.topRight,
-                                    colors: [
-                                      Color(0xDD08090D),
-                                      Color(0x5508090D),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment: MainAxisAlignment.end,
-                                  children: [
-                                    Text(
-                                      entry.key,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      '${entry.value.length} títulos',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: kAccentRed,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -1673,31 +1645,72 @@ class _NavPill extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(22),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
           color: active ? kAccentRed : const Color(0xFF151722),
           borderRadius: BorderRadius.circular(22),
           border: Border.all(
-            color: active ? kAccentRed : const Color(0xFF262A3B),
+            color: active ? kAccentRed : const Color(0xFF242838),
           ),
           boxShadow: active
               ? const [
-                  BoxShadow(
-                    color: Color(0x66F43F5E),
-                    blurRadius: 12,
-                    spreadRadius: 0,
-                  ),
+                  BoxShadow(color: Color(0x66F43F5E), blurRadius: 12),
                 ]
               : null,
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 13,
+            fontSize: 12.5,
             fontWeight: active ? FontWeight.w800 : FontWeight.w500,
             color: active ? Colors.white : const Color(0xFFD1D5DB),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SpecialOutlinePill extends StatelessWidget {
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _SpecialOutlinePill({
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(22),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+        decoration: BoxDecoration(
+          color: active ? kAccentRed : const Color(0xFF131520),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: active ? kAccentRed : const Color(0x55F43F5E),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.movie_filter_rounded, size: 14, color: Colors.white),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1729,7 +1742,7 @@ class _ServerChip extends StatelessWidget {
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 11.5,
+            fontSize: 11,
             fontWeight: active ? FontWeight.w700 : FontWeight.w500,
             color: active ? Colors.white : Colors.white70,
           ),
@@ -1782,13 +1795,11 @@ class _CircleHeaderButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final VoidCallback? onTap;
-  final bool loading;
 
   const _CircleHeaderButton({
     required this.icon,
     required this.tooltip,
     this.onTap,
-    this.loading = false,
   });
 
   @override
@@ -1807,16 +1818,7 @@ class _CircleHeaderButton extends StatelessWidget {
             border: Border.all(color: Colors.white10),
           ),
           child: Center(
-            child: loading
-                ? const SizedBox(
-                    width: 15,
-                    height: 15,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: kAccentRed,
-                    ),
-                  )
-                : Icon(icon, size: 17, color: Colors.white70),
+            child: Icon(icon, size: 17, color: Colors.white70),
           ),
         ),
       ),
@@ -1854,13 +1856,13 @@ class _SuperTvPosterCardState extends State<_SuperTvPosterCard> {
               color: kCardBg,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: _hovered ? kAccentRed : Colors.white10,
-                width: _hovered ? 1.6 : 1.0,
+                color: _hovered ? kAccentRed : Colors.transparent,
+                width: 1.8,
               ),
               boxShadow: _hovered
                   ? const [
                       BoxShadow(
-                        color: Color(0x55F43F5E),
+                        color: Color(0x66F43F5E),
                         blurRadius: 14,
                       ),
                     ]
@@ -1877,10 +1879,8 @@ class _SuperTvPosterCardState extends State<_SuperTvPosterCard> {
                   )
                 else
                   _placeholder(),
-                AnimatedOpacity(
-                  opacity: (_hovered || !hasPoster) ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 140),
-                  child: Container(
+                if (!hasPoster || _hovered)
+                  Container(
                     alignment: Alignment.bottomLeft,
                     padding: const EdgeInsets.all(10),
                     decoration: const BoxDecoration(
@@ -1890,39 +1890,22 @@ class _SuperTvPosterCardState extends State<_SuperTvPosterCard> {
                         stops: [0.0, 0.55, 1.0],
                         colors: [
                           Color(0xEE08090D),
-                          Color(0x7708090D),
+                          Color(0x6608090D),
                           Colors.transparent,
                         ],
                       ),
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.item.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.item.categoryLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            color: Color(0xFFFF8A9B),
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      widget.item.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),

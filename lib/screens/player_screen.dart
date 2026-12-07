@@ -39,6 +39,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
   int? _firstFrameMs;
   String? _errorMessage;
   bool _triedFallback = false;
+  int _fitMode = 0; // 0 = Ajustar, 1 = Estirar 16:9, 2 = Zoom
+
+  BoxFit get _currentBoxFit =>
+      _fitMode == 1 ? BoxFit.fill : (_fitMode == 2 ? BoxFit.cover : BoxFit.contain);
+
+  String get _currentFitLabel => _fitMode == 1
+      ? 'Formato: Estirar 16:9'
+      : (_fitMode == 2 ? 'Formato: Zoom' : 'Formato: Ajustar');
 
   bool _isPlaying = false;
   bool _isBuffering = true;
@@ -232,9 +240,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } else if (key == LogicalKeyboardKey.arrowLeft) {
       _seekRelative(const Duration(seconds: -10));
     } else if (key == LogicalKeyboardKey.arrowUp) {
-      _player.setVolume((_volume + 10).clamp(0, 150));
+      _player.setVolume((_volume + 10).clamp(0, 200));
     } else if (key == LogicalKeyboardKey.arrowDown) {
-      _player.setVolume((_volume - 10).clamp(0, 150));
+      _player.setVolume((_volume - 10).clamp(0, 200));
     } else if (key == LogicalKeyboardKey.keyM) {
       _player.setVolume(_volume > 0 ? 0 : 100);
     } else if (key == LogicalKeyboardKey.escape) {
@@ -540,7 +548,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   child: Video(
                     controller: _controller,
                     controls: NoVideoControls,
-                    fit: BoxFit.contain,
+                    fit: _currentBoxFit,
                   ),
                 ),
 
@@ -600,55 +608,44 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     ignoring: !_showControls,
                     child: Column(
                       children: [
-                        // Top bar
+                        // Top bar (exact 02-reproductor.jpg Super TV style)
                         Container(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
                           decoration: const BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
-                              colors: [Color(0xCC000000), Colors.transparent],
+                              colors: [Color(0xDD000000), Colors.transparent],
                             ),
                           ),
                           child: Row(
                             children: [
-                              IconButton(
-                                icon: const Icon(Icons.arrow_back, color: Colors.white),
-                                onPressed: () => Navigator.of(context).pop(),
+                              _PlayerTopPill(
+                                icon: Icons.arrow_back_rounded,
+                                label: 'Salir',
+                                onTap: () => Navigator.of(context).pop(),
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 12),
                               Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      widget.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    if (widget.subtitle != null)
-                                      Text(
-                                        widget.subtitle!,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.white70,
-                                        ),
-                                      ),
-                                  ],
+                                child: Text(
+                                  widget.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                               ),
+                              const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
-                                  vertical: 5,
+                                  vertical: 6,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xAA0E1525),
-                                  borderRadius: BorderRadius.circular(20),
+                                  color: const Color(0xBB101624),
+                                  borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
                                     color: const Color(0xFF22C55E),
                                   ),
@@ -658,10 +655,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                       ? '⚡ libmpv GPU • ${_firstFrameMs}ms'
                                       : '⚡ libmpv GPU',
                                   style: const TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 11.5,
                                     color: Color(0xFF4ADE80),
-                                    fontWeight: FontWeight.w600,
+                                    fontWeight: FontWeight.w700,
                                   ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _PlayerTopPill(
+                                icon: Icons.build_rounded,
+                                label: 'Reparar video',
+                                onTap: () {
+                                  setState(() => _errorMessage = null);
+                                  if (!_triedFallback &&
+                                      widget.fallbackUrl != null &&
+                                      widget.fallbackUrl!.isNotEmpty) {
+                                    _triedFallback = true;
+                                    _openMedia(overrideUrl: widget.fallbackUrl);
+                                  } else {
+                                    _openMedia();
+                                  }
+                                },
+                              ),
+                              const SizedBox(width: 8),
+                              _PlayerTopPill(
+                                icon: Icons.aspect_ratio_rounded,
+                                label: _currentFitLabel,
+                                onTap: () => setState(
+                                  () => _fitMode = (_fitMode + 1) % 3,
                                 ),
                               ),
                             ],
@@ -670,111 +691,124 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
                         const Spacer(),
 
-                        // Bottom bar
+                        // Bottom bar (exact 02-reproductor.jpg Super TV style)
                         Container(
-                          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+                          padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
                           decoration: const BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.bottomCenter,
                               end: Alignment.topCenter,
-                              colors: [Color(0xDD000000), Colors.transparent],
+                              colors: [Color(0xE8000000), Colors.transparent],
                             ),
                           ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               if (!widget.isLive && _duration > Duration.zero)
-                                Row(
-                                  children: [
-                                    Text(
-                                      _fmt(_position),
-                                      style: const TextStyle(fontSize: 12),
+                                SliderTheme(
+                                  data: SliderTheme.of(context).copyWith(
+                                    trackHeight: 3.5,
+                                    thumbShape: const RoundSliderThumbShape(
+                                      enabledThumbRadius: 6,
                                     ),
-                                    Expanded(
-                                      child: Slider(
-                                        value: posMs,
-                                        min: 0,
-                                        max: maxMs,
-                                        activeColor: const Color(0xFFE50914),
-                                        inactiveColor: Colors.white24,
-                                        onChanged: (v) {
-                                          _resetHideTimer();
-                                          _player.seek(
-                                            Duration(milliseconds: v.round()),
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                    Text(
-                                      _fmt(_duration),
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ],
+                                  ),
+                                  child: Slider(
+                                    value: posMs,
+                                    min: 0,
+                                    max: maxMs,
+                                    activeColor: const Color(0xFFF43F5E),
+                                    inactiveColor: Colors.white24,
+                                    onChanged: (v) {
+                                      _resetHideTimer();
+                                      _player.seek(
+                                        Duration(milliseconds: v.round()),
+                                      );
+                                    },
+                                  ),
                                 ),
                               Row(
                                 children: [
-                                  IconButton(
-                                    iconSize: 32,
-                                    icon: Icon(
-                                      _isPlaying
-                                          ? Icons.pause_circle_filled
-                                          : Icons.play_circle_filled,
-                                      color: Colors.white,
+                                  InkWell(
+                                    onTap: () => _player.playOrPause(),
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Container(
+                                      width: 38,
+                                      height: 34,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF43F5E),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Icon(
+                                        _isPlaying
+                                            ? Icons.pause_rounded
+                                            : Icons.play_arrow_rounded,
+                                        color: Colors.white,
+                                        size: 22,
+                                      ),
                                     ),
-                                    onPressed: () => _player.playOrPause(),
                                   ),
+                                  const SizedBox(width: 8),
                                   if (!widget.isLive) ...[
-                                    IconButton(
-                                      tooltip: '-10s',
-                                      icon: const Icon(Icons.replay_10),
-                                      onPressed: () => _seekRelative(
+                                    _PlayerBottomPill(
+                                      label: '↺ 10s',
+                                      onTap: () => _seekRelative(
                                         const Duration(seconds: -10),
                                       ),
                                     ),
-                                    IconButton(
-                                      tooltip: '+10s',
-                                      icon: const Icon(Icons.forward_10),
-                                      onPressed: () => _seekRelative(
+                                    const SizedBox(width: 6),
+                                    _PlayerBottomPill(
+                                      label: '10s ↻',
+                                      onTap: () => _seekRelative(
                                         const Duration(seconds: 10),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Text(
+                                      '${_fmt(_position)} / ${_fmt(_duration)}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.white70,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ] else
                                     Container(
-                                      margin: const EdgeInsets.only(left: 8),
+                                      margin: const EdgeInsets.only(left: 4),
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 8,
-                                        vertical: 3,
+                                        vertical: 4,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFFE50914),
-                                        borderRadius: BorderRadius.circular(4),
+                                        color: const Color(0xFFF43F5E),
+                                        borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: const Text(
                                         'EN VIVO',
                                         style: TextStyle(
                                           fontSize: 11,
-                                          fontWeight: FontWeight.bold,
+                                          fontWeight: FontWeight.w800,
                                         ),
                                       ),
                                     ),
-                                  const SizedBox(width: 12),
+                                  const Spacer(),
                                   IconButton(
+                                    iconSize: 20,
                                     icon: Icon(
                                       _volume == 0
-                                          ? Icons.volume_off
-                                          : Icons.volume_up,
+                                          ? Icons.volume_off_rounded
+                                          : Icons.volume_up_rounded,
                                     ),
                                     onPressed: () => _player.setVolume(
                                       _volume > 0 ? 0 : 100,
                                     ),
                                   ),
                                   SizedBox(
-                                    width: 110,
+                                    width: 100,
                                     child: Slider(
-                                      value: _volume.clamp(0.0, 150.0),
+                                      value: _volume.clamp(0.0, 200.0),
                                       min: 0,
-                                      max: 150,
-                                      activeColor: Colors.white,
+                                      max: 200,
+                                      activeColor: const Color(0xFFF43F5E),
                                       inactiveColor: Colors.white24,
                                       onChanged: (v) {
                                         _resetHideTimer();
@@ -782,22 +816,33 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                       },
                                     ),
                                   ),
-                                  const Spacer(),
-                                  TextButton.icon(
-                                    onPressed: _showAudioSheet,
-                                    icon: const Icon(Icons.audiotrack, size: 18),
-                                    label: const Text('Audio / Sync'),
-                                  ),
-                                  TextButton.icon(
-                                    onPressed: _showSubtitleSheet,
-                                    icon: const Icon(Icons.closed_caption, size: 18),
-                                    label: const Text('CC'),
-                                  ),
-                                  if (!widget.isLive)
-                                    TextButton(
-                                      onPressed: _showSpeedSheet,
-                                      child: Text('${_rate}x'),
+                                  Text(
+                                    '${_volume.round()}%',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: Color(0xFFF43F5E),
+                                      fontWeight: FontWeight.w700,
                                     ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  _PlayerBottomPill(
+                                    icon: Icons.headphones_rounded,
+                                    label: 'Sonido',
+                                    onTap: _showAudioSheet,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  if (!widget.isLive) ...[
+                                    _PlayerBottomPill(
+                                      label: '${_rate}x',
+                                      onTap: _showSpeedSheet,
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  _PlayerBottomPill(
+                                    icon: Icons.closed_caption_rounded,
+                                    label: 'CC / Subs',
+                                    onTap: _showSubtitleSheet,
+                                  ),
                                 ],
                               ),
                             ],
@@ -810,6 +855,94 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlayerTopPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _PlayerTopPill({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: const Color(0xBB1A1E2B),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: Colors.white),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlayerBottomPill extends StatelessWidget {
+  final IconData? icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _PlayerBottomPill({
+    this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: const Color(0xCC1B1F2C),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 14, color: Colors.white),
+              const SizedBox(width: 5),
+            ],
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+          ],
         ),
       ),
     );
