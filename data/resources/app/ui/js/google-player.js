@@ -716,7 +716,28 @@
               '</div>' +
             '</div>' +
             '<button type="button" class="gp-btn" id="gp-btn-speed" title="Velocidad">1x</button>' +
-            '<button type="button" class="gp-btn" id="gp-btn-cc" title="Subtítulos y pista de audio">CC / Subs</button>' +
+            '<div class="gp-audio-wrap">' +
+              '<button type="button" class="gp-btn" id="gp-btn-cc" title="Subtítulos, .srt/.vtt y pistas de audio">CC / Subs</button>' +
+              '<div class="gp-audio-menu gp-qual-menu" id="gp-cc-menu" style="min-width:250px;">' +
+                '<div class="gp-audio-title">Subtítulos (CC)</div>' +
+                '<div id="gp-cc-tracks" class="gp-qual-list"></div>' +
+                '<div style="display:flex;gap:6px;margin-top:8px;">' +
+                  '<button type="button" class="gp-audio-opt" id="gp-cc-size-sm" data-cc-size="22" style="flex:1;">A-</button>' +
+                  '<button type="button" class="gp-audio-opt" id="gp-cc-size-md" data-cc-size="28" style="flex:1;">A</button>' +
+                  '<button type="button" class="gp-audio-opt" id="gp-cc-size-lg" data-cc-size="36" style="flex:1;">A+</button>' +
+                '</div>' +
+                '<div style="display:flex;gap:6px;margin-top:6px;align-items:center;">' +
+                  '<button type="button" class="gp-audio-opt" id="gp-cc-sync-minus" style="flex:1;">-0.5s</button>' +
+                  '<span id="gp-cc-sync-val" style="font-size:11px;color:#94a3b8;min-width:44px;text-align:center;">0.0s</span>' +
+                  '<button type="button" class="gp-audio-opt" id="gp-cc-sync-plus" style="flex:1;">+0.5s</button>' +
+                '</div>' +
+                '<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">' +
+                  '<button type="button" class="gp-audio-opt" id="gp-cc-load-file">📂 Cargar .SRT / .VTT desde PC</button>' +
+                  '<button type="button" class="gp-audio-opt" id="gp-cc-open-audio">🌐 Pistas de audio / Ajustes</button>' +
+                '</div>' +
+                '<input type="file" id="gp-cc-file-input" accept=".srt,.vtt,text/vtt" style="display:none;" />' +
+              '</div>' +
+            '</div>' +
             '<button type="button" class="gp-btn" id="gp-btn-ext" title="Abrir en reproductor nativo GPU (MPV / VLC)">⚡ GPU / MPV</button>' +
             '<button type="button" class="gp-btn" id="gp-btn-cast" title="Transmitir a tu TV (DLNA)">📺 Transmitir</button>' +
             '<button type="button" class="gp-btn" id="gp-btn-fs" title="Pantalla completa (F)">⛶</button>' +
@@ -888,37 +909,169 @@
       showToast("Velocidad " + spd + "x", 1400);
     });
 
-    document.getElementById("gp-btn-cc").addEventListener("click", function (ev) {
-      ev.stopPropagation();
-      if (audioMenu) audioMenu.classList.remove("is-open");
-      var tracks = video && video.textTracks;
+    var ccBtn = document.getElementById("gp-btn-cc");
+    var ccMenu = document.getElementById("gp-cc-menu");
+    var ccTracksEl = document.getElementById("gp-cc-tracks");
+    var ccFileInput = document.getElementById("gp-cc-file-input");
+    var ccSyncOffset = 0;
+
+    function applySubSize(px) {
+      var stTag = document.getElementById("gp-sub-size-style");
+      if (!stTag) {
+        stTag = document.createElement("style");
+        stTag.id = "gp-sub-size-style";
+        document.head.appendChild(stTag);
+      }
+      stTag.textContent = "#player-video::cue { font-size: " + px + "px !important; background: rgba(0,0,0,0.72) !important; color: #fff !important; text-shadow: 0 2px 4px #000 !important; }";
+      try { localStorage.setItem("super_tv_sub_size", String(px)); } catch (_) {}
+      showToast("Tamaño de subtítulos: " + px + "px", 1300);
+    }
+
+    function shiftActiveTrackCues(deltaSec) {
+      if (!video || !video.textTracks) return;
+      ccSyncOffset = Math.round((ccSyncOffset + deltaSec) * 10) / 10;
+      var syncLbl = document.getElementById("gp-cc-sync-val");
+      if (syncLbl) syncLbl.textContent = (ccSyncOffset > 0 ? "+" : "") + ccSyncOffset.toFixed(1) + "s";
+      for (var i = 0; i < video.textTracks.length; i++) {
+        var tr = video.textTracks[i];
+        if (tr.mode !== "showing" || !tr.cues) continue;
+        for (var j = 0; j < tr.cues.length; j++) {
+          var cue = tr.cues[j];
+          try {
+            cue.startTime = Math.max(0, cue.startTime + deltaSec);
+            cue.endTime = Math.max(cue.startTime + 0.1, cue.endTime + deltaSec);
+          } catch (_) {}
+        }
+      }
+      showToast("Sincronización subtítulos: " + (ccSyncOffset > 0 ? "+" : "") + ccSyncOffset.toFixed(1) + "s", 1400);
+    }
+
+    function srtToVtt(srtText) {
+      var clean = String(srtText || "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+      if (/^WEBVTT/i.test(clean.trim())) return clean;
+      var converted = clean.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2 --> $3.$4");
+      return "WEBVTT\n\n" + converted;
+    }
+
+    function renderCcTracks() {
+      if (!ccTracksEl || !video) return;
+      var tracks = video.textTracks;
+      var anyOn = false;
+      for (var k = 0; tracks && k < tracks.length; k++) {
+        if (tracks[k].mode === "showing") anyOn = true;
+      }
+      var html = '<button type="button" class="gp-qual-opt' + (!anyOn ? ' is-selected' : '') + '" data-cc-idx="-1"><span>Desactivados</span><small>Sin subtítulos</small></button>';
       if (tracks && tracks.length) {
-        var esIdx = -1, anyOn = false;
-        for (var ti = 0; ti < tracks.length; ti++) {
-          if (tracks[ti].mode === "showing") anyOn = true;
-          if (esIdx < 0 && /^es|spa|espa/i.test(String(tracks[ti].language || tracks[ti].label || ""))) esIdx = ti;
+        for (var i = 0; i < tracks.length; i++) {
+          var tr = tracks[i];
+          var lbl = String(tr.label || tr.language || ("Pista " + (i + 1)));
+          var on = tr.mode === "showing";
+          html += '<button type="button" class="gp-qual-opt' + (on ? ' is-selected' : '') + '" data-cc-idx="' + i + '"><span>' + lbl.replace(/</g, "&lt;") + '</span><small>' + (tr.language || "CC") + '</small></button>';
         }
-        if (esIdx < 0) esIdx = 0;
-        for (var tj = 0; tj < tracks.length; tj++) {
-          tracks[tj].mode = (!anyOn && tj === esIdx) ? "showing" : "disabled";
+      } else {
+        html += '<div style="font-size:11.5px;color:#94a3b8;padding:4px 6px;">Este vídeo no trae subtítulos embebidos. Puedes cargar un .SRT / .VTT abajo.</div>';
+      }
+      ccTracksEl.innerHTML = html;
+    }
+
+    if (ccBtn && ccMenu) {
+      ccBtn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        if (audioMenu) audioMenu.classList.remove("is-open");
+        if (qualMenu) qualMenu.classList.remove("is-open");
+        renderCcTracks();
+        ccMenu.classList.toggle("is-open");
+        showControls();
+      });
+      ccMenu.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        var trBtn = ev.target && ev.target.closest ? ev.target.closest("[data-cc-idx]") : null;
+        if (trBtn && video && video.textTracks) {
+          var idx = parseInt(trBtn.getAttribute("data-cc-idx"), 10);
+          for (var i = 0; i < video.textTracks.length; i++) {
+            video.textTracks[i].mode = (i === idx) ? "showing" : "disabled";
+          }
+          renderCcTracks();
+          ccMenu.classList.remove("is-open");
+          showToast(idx < 0 ? "Subtítulos desactivados" : "Subtítulos activados", 1500);
+          return;
         }
-        showToast(!anyOn ? "Subtítulos activados" : "Subtítulos desactivados", 1500);
-        return;
+        var szBtn = ev.target && ev.target.closest ? ev.target.closest("[data-cc-size]") : null;
+        if (szBtn) {
+          applySubSize(parseInt(szBtn.getAttribute("data-cc-size"), 10) || 28);
+          return;
+        }
+      });
+      var minusBtn = document.getElementById("gp-cc-sync-minus");
+      var plusBtn = document.getElementById("gp-cc-sync-plus");
+      if (minusBtn) minusBtn.addEventListener("click", function (ev) { ev.stopPropagation(); shiftActiveTrackCues(-0.5); });
+      if (plusBtn) plusBtn.addEventListener("click", function (ev) { ev.stopPropagation(); shiftActiveTrackCues(0.5); });
+
+      var loadFileBtn = document.getElementById("gp-cc-load-file");
+      if (loadFileBtn && ccFileInput) {
+        loadFileBtn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          ccFileInput.value = "";
+          ccFileInput.click();
+        });
+        ccFileInput.addEventListener("change", function () {
+          var f = ccFileInput.files && ccFileInput.files[0];
+          if (!f || !video) return;
+          var reader = new FileReader();
+          reader.onload = function () {
+            try {
+              var vtt = srtToVtt(reader.result || "");
+              var blob = new Blob([vtt], { type: "text/vtt;charset=utf-8" });
+              var blobUrl = URL.createObjectURL(blob);
+              var oldCustom = video.querySelectorAll("track[data-gp-custom='1']");
+              for (var oi = 0; oi < oldCustom.length; oi++) oldCustom[oi].remove();
+              var trackEl = document.createElement("track");
+              trackEl.kind = "subtitles";
+              trackEl.label = f.name.replace(/\.(?:srt|vtt)$/i, "").slice(0, 28) || "Subtítulo PC";
+              trackEl.srclang = "es";
+              trackEl.src = blobUrl;
+              trackEl.setAttribute("data-gp-custom", "1");
+              trackEl.default = true;
+              video.appendChild(trackEl);
+              setTimeout(function () {
+                if (video.textTracks) {
+                  for (var ti = 0; ti < video.textTracks.length; ti++) {
+                    video.textTracks[ti].mode = (ti === video.textTracks.length - 1) ? "showing" : "disabled";
+                  }
+                }
+                ccSyncOffset = 0;
+                var syncLbl = document.getElementById("gp-cc-sync-val");
+                if (syncLbl) syncLbl.textContent = "0.0s";
+                renderCcTracks();
+                ccMenu.classList.remove("is-open");
+                showToast("Subtítulo cargado: " + f.name, 2200);
+              }, 120);
+            } catch (_) {
+              showToast("No se pudo cargar ese archivo de subtítulos.", 2200);
+            }
+          };
+          reader.readAsText(f, "utf-8");
+        });
       }
-      var dpsDlg = document.getElementById("dialog-playsettings");
-      var cfgBtn = document.getElementById("psv-btn-config");
-      if (dpsDlg && dpsDlg.classList.contains("is-open")) {
-        var exitBtn = document.getElementById("dps-btn-exit");
-        if (exitBtn) exitBtn.click();
-        return;
+
+      var openAudioBtn = document.getElementById("gp-cc-open-audio");
+      if (openAudioBtn) {
+        openAudioBtn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          ccMenu.classList.remove("is-open");
+          var cfgBtn = document.getElementById("psv-btn-config");
+          if (cfgBtn) cfgBtn.click();
+          else {
+            var br = getAppBridge();
+            if (br && typeof br.openSettings === "function") br.openSettings();
+          }
+        });
       }
-      if (cfgBtn) {
-        cfgBtn.click();
-        return;
-      }
-      var bridge = getAppBridge();
-      if (bridge && typeof bridge.openSettings === "function") bridge.openSettings();
-    });
+      try {
+        var savedSz = parseInt(localStorage.getItem("super_tv_sub_size") || "0", 10);
+        if (savedSz >= 18 && savedSz <= 48) applySubSize(savedSz);
+      } catch (_) {}
+    }
 
     var extGpBtn = document.getElementById("gp-btn-ext");
     function launchExternalGpuPlayer(isAuto) {
