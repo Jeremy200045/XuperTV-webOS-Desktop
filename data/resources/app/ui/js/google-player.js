@@ -717,6 +717,7 @@
             '</div>' +
             '<button type="button" class="gp-btn" id="gp-btn-speed" title="Velocidad">1x</button>' +
             '<button type="button" class="gp-btn" id="gp-btn-cc" title="Subtítulos y pista de audio">CC / Subs</button>' +
+            '<button type="button" class="gp-btn" id="gp-btn-ext" title="Abrir en reproductor nativo GPU (MPV / VLC)">⚡ GPU / MPV</button>' +
             '<button type="button" class="gp-btn" id="gp-btn-cast" title="Transmitir a tu TV (DLNA)">📺 Transmitir</button>' +
             '<button type="button" class="gp-btn" id="gp-btn-fs" title="Pantalla completa (F)">⛶</button>' +
           '</div>' +
@@ -919,6 +920,42 @@
       if (bridge && typeof bridge.openSettings === "function") bridge.openSettings();
     });
 
+    var extGpBtn = document.getElementById("gp-btn-ext");
+    function launchExternalGpuPlayer(isAuto) {
+      var raw = getRawSrc();
+      if (!raw || !/^https?:\/\//i.test(raw)) {
+        if (!isAuto) showToast("Espera a que cargue el enlace del vídeo…", 2000);
+        return;
+      }
+      var desk = window.xuperDesktopInfo;
+      if (!desk || typeof desk.openInExternalPlayer !== "function") {
+        if (!isAuto) showToast("Disponible solo en la app de escritorio.", 2000);
+        return;
+      }
+      var br = getAppBridge();
+      var st = br && br.getState ? br.getState() : {};
+      var fullTitle = (st.title || "Super TV") + (st.episodeLabel ? " · " + st.episodeLabel : "");
+      desk.openInExternalPlayer({ url: raw, title: fullTitle }).then(function (res) {
+        if (res && res.ok) {
+          window.__xuperUserPaused = true;
+          try { if (video && !video.paused) video.pause(); } catch (_) {}
+          showToast("⚡ Abierto en " + (res.name || "MPV / VLC"), 2600);
+        } else if (!isAuto) {
+          showToast((res && res.error) || "Instala MPV (mpv.io) o VLC para modo GPU nativo.", 3600);
+        }
+      }).catch(function () {
+        if (!isAuto) showToast("No se pudo abrir el reproductor nativo.", 2500);
+      });
+    }
+    if (extGpBtn) {
+      extGpBtn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        if (audioMenu) audioMenu.classList.remove("is-open");
+        if (qualMenu) qualMenu.classList.remove("is-open");
+        launchExternalGpuPlayer(false);
+      });
+    }
+
     var castGpBtn = document.getElementById("gp-btn-cast");
     if (castGpBtn) {
       castGpBtn.addEventListener("click", function (ev) {
@@ -1097,6 +1134,12 @@
       if (info.isRelay && !(state.durationSec > 60)) {
         pollRelayDuration(info.id, 4);
       }
+      try {
+        if (localStorage.getItem("super_tv_auto_external_player") === "1" && state.autoExtUid !== state.episodeUid) {
+          state.autoExtUid = state.episodeUid;
+          launchExternalGpuPlayer(true);
+        }
+      } catch (_) {}
       updateHeaderInfo();
       renderBar();
     });
@@ -1107,6 +1150,12 @@
       if (info.isRelay && !(state.durationSec > 60)) {
         pollRelayDuration(info.id, 4);
       }
+      try {
+        if (localStorage.getItem("super_tv_auto_external_player") === "1" && state.autoExtUid !== state.episodeUid) {
+          state.autoExtUid = state.episodeUid;
+          launchExternalGpuPlayer(true);
+        }
+      } catch (_) {}
       updateHeaderInfo();
       renderBar();
       showControls();

@@ -19,5 +19,7 @@ contextBridge.exposeInMainWorld("xuperDesktopInfo", Object.freeze({
   saveCustomM3uPlaylist: content => ipcRenderer.invoke("xuper:m3u:save", content),
   clearCustomM3uPlaylist: () => ipcRenderer.invoke("xuper:m3u:clear"),
   getTvLanInfo: () => ipcRenderer.invoke("xuper:tv-lan:info"),
+  getExternalPlayerInfo: () => ipcRenderer.invoke("xuper:external-player:info"),
+  openInExternalPlayer: payload => ipcRenderer.invoke("xuper:external-player:open", payload),
   relaunchApp: () => ipcRenderer.invoke("xuper:app:relaunch")
 }));

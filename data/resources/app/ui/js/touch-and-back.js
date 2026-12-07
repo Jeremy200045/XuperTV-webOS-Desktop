@@ -94,6 +94,55 @@
       try { localStorage.setItem("super_tv_show_adult", next ? "1" : "0"); } catch (_) {}
       window.location.reload();
     });
+
+    /* Tarjeta de detección automática de Reproductor Nativo GPU (MPV / VLC) */
+    if (!document.getElementById("stv-ext-player-card")) {
+      var autoExt = false;
+      try { autoExt = localStorage.getItem("super_tv_auto_external_player") === "1"; } catch (_) {}
+      var extCard = document.createElement("div");
+      extCard.id = "stv-ext-player-card";
+      extCard.className = "stv-adult-card";
+      extCard.style.marginTop = "10px";
+      extCard.innerHTML =
+        '<div class="stv-adult-info">' +
+          '<div class="stv-adult-title">⚡ Reproductor Nativo GPU (MPV / VLC)</div>' +
+          '<div class="stv-adult-sub" id="stv-ext-player-status">Detectando MPV / VLC en tu equipo…</div>' +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">' +
+          '<button type="button" class="stv-adult-switch' + (autoExt ? ' is-on' : '') + '" id="stv-ext-player-switch">' +
+            '<span class="stv-adult-dot"></span>' +
+            '<span class="stv-adult-state" id="stv-ext-player-state">' + (autoExt ? 'Automático' : 'Manual') + '</span>' +
+          '</button>' +
+        '</div>';
+      card.parentNode.insertBefore(extCard, card.nextSibling);
+
+      var desk = window.xuperDesktopInfo;
+      if (desk && typeof desk.getExternalPlayerInfo === "function") {
+        desk.getExternalPlayerInfo().then(function (info) {
+          var stEl = document.getElementById("stv-ext-player-status");
+          if (!stEl) return;
+          if (info && info.available) {
+            stEl.textContent = "Detectado automáticamente: " + info.name + ". Activa 'Automático' o usa el botón ⚡ GPU / MPV en el reproductor.";
+          } else {
+            stEl.textContent = "No se detectó MPV ni VLC. Puedes instalar MPV gratis (mpv.io) para desentrelazado 60fps y decodificación 100% GPU.";
+          }
+        }).catch(function () {});
+      }
+
+      var extSw = document.getElementById("stv-ext-player-switch");
+      if (extSw) {
+        extSw.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          var cur2 = false;
+          try { cur2 = localStorage.getItem("super_tv_auto_external_player") === "1"; } catch (_) {}
+          var next2 = !cur2;
+          try { localStorage.setItem("super_tv_auto_external_player", next2 ? "1" : "0"); } catch (_) {}
+          extSw.classList.toggle("is-on", next2);
+          var stTxt = document.getElementById("stv-ext-player-state");
+          if (stTxt) stTxt.textContent = next2 ? "Automático" : "Manual";
+        });
+      }
+    }
   }
 
   function syncBackButton() {

@@ -426,6 +426,69 @@ else {
         const ips = getLanIps();
         return { ok: true, port, ips, url: ips.length ? ("http://" + ips[0] + ":" + port) : ("http://127.0.0.1:" + port) };
       });
+      function detectExternalPlayer() {
+        const cp = require("node:child_process");
+        const isWin = process.platform === "win32";
+        const isMac = process.platform === "darwin";
+        const findBin = (cmd, extraPaths) => {
+          for (const p of (extraPaths || [])) {
+            try { if (p && fs.existsSync(p)) return p; } catch (_) {}
+          }
+          try {
+            const out = cp.execFileSync(isWin ? "where" : "which", [cmd], { encoding: "utf8", timeout: 1500, windowsHide: true });
+            const first = String(out || "").split(/\r?\n/).map(s => s.trim()).find(Boolean);
+            if (first && fs.existsSync(first)) return first;
+          } catch (_) {}
+          return "";
+        };
+        const pf = process.env.ProgramFiles || "C:\\Program Files";
+        const pf86 = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
+        const localApp = process.env.LOCALAPPDATA || "";
+        const home = os.homedir();
+        const mpvPaths = isWin
+          ? [path.join(pf, "mpv", "mpv.exe"), path.join(pf, "mpv.net", "mpvnet.exe"), path.join(localApp, "Programs", "mpv", "mpv.exe"), path.join(home, "scoop", "shims", "mpv.exe"), "C:\\ProgramData\\chocolatey\\bin\\mpv.exe"]
+          : (isMac ? ["/opt/homebrew/bin/mpv", "/usr/local/bin/mpv", "/Applications/mpv.app/Contents/MacOS/mpv"] : ["/usr/bin/mpv", "/usr/local/bin/mpv", "/snap/bin/mpv"]);
+        const mpvBin = findBin(isWin ? "mpv.exe" : "mpv", mpvPaths);
+        if (mpvBin) return { available: true, kind: "mpv", name: "MPV (GPU nativo)", path: mpvBin };
+        const vlcPaths = isWin
+          ? [path.join(pf, "VideoLAN", "VLC", "vlc.exe"), path.join(pf86, "VideoLAN", "VLC", "vlc.exe")]
+          : (isMac ? ["/Applications/VLC.app/Contents/MacOS/VLC"] : ["/usr/bin/vlc", "/usr/local/bin/vlc", "/snap/bin/vlc"]);
+        const vlcBin = findBin(isWin ? "vlc.exe" : "vlc", vlcPaths);
+        if (vlcBin) return { available: true, kind: "vlc", name: "VLC (GPU nativo)", path: vlcBin };
+        return { available: false, kind: "", name: "", path: "" };
+      }
+      let externalPlayerCache = null;
+      ipcMain.handle("xuper:external-player:info", event => {
+        if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("No autorizado");
+        externalPlayerCache = detectExternalPlayer();
+        return externalPlayerCache;
+      });
+      ipcMain.handle("xuper:external-player:open", (event, payload) => {
+        if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("No autorizado");
+        const url = String(payload && payload.url || "").trim();
+        const title = String(payload && payload.title || "Super TV").trim().slice(0, 140);
+        if (!/^https?:\/\//i.test(url)) return { ok: false, error: "URL de stream no válida." };
+        const info = externalPlayerCache || (externalPlayerCache = detectExternalPlayer());
+        if (!info.available || !info.path) {
+          return { ok: false, error: "No se detectó MPV ni VLC en tu equipo. Instala MPV (mpv.io) o VLC para usar el modo GPU nativo." };
+        }
+        const cp = require("node:child_process");
+        const args = info.kind === "mpv"
+          ? [
+              "--hwdec=auto-safe",
+              "--deinterlace=auto",
+              "--cache=yes",
+              "--demuxer-max-bytes=150MiB",
+              "--demuxer-readahead-secs=20",
+              "--force-window=immediate",
+              "--title=" + title,
+              url
+            ]
+          : ["--network-caching=1500", "--meta-title=" + title, url];
+        const child = cp.spawn(info.path, args, { detached: true, stdio: "ignore", windowsHide: false });
+        child.unref();
+        return { ok: true, kind: info.kind, name: info.name };
+      });
       ipcMain.handle("xuper:app:relaunch", event => {
         if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("No autorizado");
         app.relaunch();
