@@ -49,22 +49,12 @@ fn load_dotenv_files() -> HashMap<String, String> {
     map
 }
 
-fn compile_time_secret(key: &str) -> Option<&'static str> {
-    match key {
-        "STARLATINO_HOST" => option_env!("STARLATINO_HOST"),
-        "STARLATINO_USER" => option_env!("STARLATINO_USER"),
-        "STARLATINO_PASS" => option_env!("STARLATINO_PASS"),
-        "TMDB_API_KEY" => option_env!("TMDB_API_KEY"),
-        "LAMOVIE_BASE" => option_env!("LAMOVIE_BASE"),
-        "ANDROIDLATINO_URL" => option_env!("ANDROIDLATINO_URL"),
-        _ => None,
-    }
-    .map(str::trim)
-    .filter(|s| !s.is_empty())
+mod sealed {
+    include!(concat!(env!("OUT_DIR"), "/sealed_cfg.rs"));
 }
 
 /// Reads a config variable from process environment first, then local `.env`,
-/// then compile-time GitHub Actions Secrets, then fallback.
+/// then compile-time sealed GitHub Actions Secrets, then fallback.
 pub fn get(key: &str, default_val: &str) -> String {
     if let Ok(v) = std::env::var(key) {
         let t = v.trim();
@@ -77,8 +67,11 @@ pub fn get(key: &str, default_val: &str) -> String {
             return v.clone();
         }
     }
-    if let Some(v) = compile_time_secret(key) {
-        return v.to_string();
+    if let Some(v) = sealed::sealed_secret(key) {
+        let t = v.trim();
+        if !t.is_empty() {
+            return t.to_string();
+        }
     }
     default_val.to_string()
 }
