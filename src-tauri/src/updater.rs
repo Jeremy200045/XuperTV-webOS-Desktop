@@ -97,11 +97,15 @@ pub async fn check_for_updates(client: &Client) -> Result<UpdateCheckResult, Str
     if dl_url.is_none() {
         if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
             #[cfg(windows)]
-            let wanted = [".exe", ".msi"];
+            let wanted: &[&str] = &[".exe", ".msi"];
             #[cfg(target_os = "macos")]
-            let wanted = [".dmg", ".app.tar.gz"];
+            let wanted: &[&str] = &[".dmg", ".app.tar.gz"];
             #[cfg(target_os = "linux")]
-            let wanted = [".AppImage", ".deb"];
+            let wanted: &[&str] = &[".AppImage", ".deb"];
+            #[cfg(target_os = "android")]
+            let wanted: &[&str] = &[".apk"];
+            #[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "android")))]
+            let wanted: &[&str] = &[".zip"];
 
             for ext in wanted {
                 if let Some(found) = assets.iter().find(|a| {
