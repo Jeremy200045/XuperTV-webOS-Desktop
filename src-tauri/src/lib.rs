@@ -797,59 +797,75 @@ fn set_now_playing_os(
 
 #[tauri::command]
 fn toggle_pip_mode(state: State<'_, AppState>, window: WebviewWindow) -> Result<bool, String> {
-    let currently_pip = state.pip_active.load(Ordering::SeqCst);
-    if !currently_pip {
-        let was_max = window.is_maximized().unwrap_or(false);
-        let was_full = window.is_fullscreen().unwrap_or(false);
-        if let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) {
-            if let Ok(mut saved) = state.pip_saved_bounds.lock() {
-                *saved = Some((pos.x, pos.y, size.width, size.height, was_max, was_full));
-            }
-        }
-        let _ = window.set_fullscreen(false);
-        let _ = window.unmaximize();
-        let _ = window.set_decorations(false);
-        let _ = window.set_resizable(true);
-        let _ = window.set_min_size(Some(PhysicalSize::new(240u32, 135u32)));
-        let _ = window.set_always_on_top(true);
-        let pip_w: u32 = 480;
-        let pip_h: u32 = 270;
-        let _ = window.set_size(PhysicalSize::new(pip_w, pip_h));
-        if let Ok(Some(mon)) = window.current_monitor() {
-            let ms = mon.size();
-            let mp = mon.position();
-            let x = mp.x + (ms.width as i32) - (pip_w as i32) - 24;
-            let y = mp.y + (ms.height as i32) - (pip_h as i32) - 64;
-            let _ = window.set_position(PhysicalPosition::new(x, y));
-        }
-        state.pip_active.store(true, Ordering::SeqCst);
-        state.mpv.sync_bounds();
-        Ok(true)
-    } else {
-        let _ = window.set_always_on_top(false);
-        let _ = window.set_decorations(true);
-        let _ = window.set_min_size(Some(PhysicalSize::new(960u32, 600u32)));
-        if let Ok(mut saved) = state.pip_saved_bounds.lock() {
-            if let Some((x, y, w, h, was_max, was_full)) = saved.take() {
-                if was_full {
-                    let _ = window.set_fullscreen(true);
-                } else if was_max {
-                    let _ = window.maximize();
-                } else {
-                    let _ = window.set_size(PhysicalSize::new(w.max(960), h.max(600)));
-                    let _ = window.set_position(PhysicalPosition::new(x, y));
+    #[cfg(not(desktop))]
+    {
+        let _ = (state, window);
+        return Ok(false);
+    }
+    #[cfg(desktop)]
+    {
+        let currently_pip = state.pip_active.load(Ordering::SeqCst);
+        if !currently_pip {
+            let was_max = window.is_maximized().unwrap_or(false);
+            let was_full = window.is_fullscreen().unwrap_or(false);
+            if let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) {
+                if let Ok(mut saved) = state.pip_saved_bounds.lock() {
+                    *saved = Some((pos.x, pos.y, size.width, size.height, was_max, was_full));
                 }
             }
+            let _ = window.set_fullscreen(false);
+            let _ = window.unmaximize();
+            let _ = window.set_decorations(false);
+            let _ = window.set_resizable(true);
+            let _ = window.set_min_size(Some(PhysicalSize::new(240u32, 135u32)));
+            let _ = window.set_always_on_top(true);
+            let pip_w: u32 = 480;
+            let pip_h: u32 = 270;
+            let _ = window.set_size(PhysicalSize::new(pip_w, pip_h));
+            if let Ok(Some(mon)) = window.current_monitor() {
+                let ms = mon.size();
+                let mp = mon.position();
+                let x = mp.x + (ms.width as i32) - (pip_w as i32) - 24;
+                let y = mp.y + (ms.height as i32) - (pip_h as i32) - 64;
+                let _ = window.set_position(PhysicalPosition::new(x, y));
+            }
+            state.pip_active.store(true, Ordering::SeqCst);
+            state.mpv.sync_bounds();
+            Ok(true)
+        } else {
+            let _ = window.set_always_on_top(false);
+            let _ = window.set_decorations(true);
+            let _ = window.set_min_size(Some(PhysicalSize::new(960u32, 600u32)));
+            if let Ok(mut saved) = state.pip_saved_bounds.lock() {
+                if let Some((x, y, w, h, was_max, was_full)) = saved.take() {
+                    if was_full {
+                        let _ = window.set_fullscreen(true);
+                    } else if was_max {
+                        let _ = window.maximize();
+                    } else {
+                        let _ = window.set_size(PhysicalSize::new(w.max(960), h.max(600)));
+                        let _ = window.set_position(PhysicalPosition::new(x, y));
+                    }
+                }
+            }
+            state.pip_active.store(false, Ordering::SeqCst);
+            state.mpv.sync_bounds();
+            Ok(false)
         }
-        state.pip_active.store(false, Ordering::SeqCst);
-        state.mpv.sync_bounds();
-        Ok(false)
     }
 }
 
 #[tauri::command]
 fn pip_start_drag(window: WebviewWindow) -> Result<(), String> {
-    window.start_dragging().map_err(|e| e.to_string())
+    #[cfg(desktop)]
+    {
+        window.start_dragging().map_err(|e| e.to_string())
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = window;
+        Ok(())
+    }
 }
 
 #[tauri::command]
@@ -1343,11 +1359,19 @@ fn mpv_status(state: State<'_, AppState>) -> PlayerStatus {
 
 #[tauri::command]
 fn toggle_fullscreen(window: WebviewWindow, state: State<'_, AppState>) -> Result<bool, String> {
-    let cur = window.is_fullscreen().unwrap_or(false);
-    let next = !cur;
-    window.set_fullscreen(next).map_err(|e| e.to_string())?;
-    state.mpv.sync_bounds();
-    Ok(next)
+    #[cfg(desktop)]
+    {
+        let cur = window.is_fullscreen().unwrap_or(false);
+        let next = !cur;
+        window.set_fullscreen(next).map_err(|e| e.to_string())?;
+        state.mpv.sync_bounds();
+        Ok(next)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (window, state);
+        Ok(true)
+    }
 }
 
 #[tauri::command]
