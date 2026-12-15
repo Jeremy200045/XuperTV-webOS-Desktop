@@ -1,0 +1,17 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies & build outputs
+node_modules/
+dist/
+src-tauri/target/
+
+# Local databases, caches & binaries
+*.db
+*.db-shm
+*.db-wal
+*.exe
+*.dll
+*.log

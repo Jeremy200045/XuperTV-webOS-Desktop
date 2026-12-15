@@ -1,0 +1,44 @@
+[package]
+name = "supertv-tauri"
+version = "3.0.0"
+description = "Super TV — Native Tauri v2 + Rust + libmpv GPU"
+authors = ["SuperTV"]
+edition = "2021"
+
+[lib]
+name = "supertv_tauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+libloading = "0.8"
+once_cell = "1.20"
+urlencoding = "2.1"
+dirs = "5.0"
+rusqlite = { version = "0.32", features = ["bundled"] }
+quick-xml = "0.36"
+flate2 = "1.0"
+chrono = "0.4"
+souvlaki = "0.7"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_Graphics_Gdi",
+  "Win32_System_LibraryLoader",
+] }
+
+[profile.release]
+panic = "abort"
+codegen-units = 16
+lto = "thin"
+opt-level = 3
+strip = true
