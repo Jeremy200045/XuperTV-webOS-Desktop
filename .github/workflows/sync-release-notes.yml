@@ -1,0 +1,26 @@
+name: Sync Release Notes (v3.0.0)
+
+on:
+  push:
+    branches:
+      - main
+      - v3-tauri-rust
+    paths:
+      - 'RELEASE_NOTES.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-notes:
+    name: Update v3.0.0 Release Notes & Clean Stale Assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update v3.0.0 release description and remove old supertv-tauri.exe
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release edit v3.0.0 --notes-file RELEASE_NOTES.md
+          gh release delete-asset v3.0.0 supertv-tauri.exe --yes || true
