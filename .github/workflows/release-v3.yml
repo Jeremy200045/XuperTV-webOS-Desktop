@@ -123,7 +123,7 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release (Auto-Updater)
-    if: startsWith(github.ref, 'refs/tags/v3.')
+    if: always() && startsWith(github.ref, 'refs/tags/v3.')
     needs: [desktop, smart-tv, android]
     runs-on: ubuntu-latest
     steps:

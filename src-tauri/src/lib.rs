@@ -1236,7 +1236,10 @@ fn mpv_open(
     h: i32,
     start_sec: Option<f64>,
 ) -> Result<(), String> {
+    #[cfg(windows)]
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+    #[cfg(not(windows))]
+    let hwnd: isize = 0;
     let res_dir = window.app_handle().path().resource_dir().ok();
     state.mpv.ensure_init(hwnd, res_dir)?;
     state.mpv.set_rect(x, y, w, h, true);
