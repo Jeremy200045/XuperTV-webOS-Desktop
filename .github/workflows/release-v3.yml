@@ -7,6 +7,11 @@ on:
     branches:
       - main
       - v3-tauri-rust
+    paths-ignore:
+      - 'android-kotlin/**'
+      - 'platforms/**'
+      - 'RELEASE_NOTES.md'
+      - '.github/workflows/release-mobile-tv.yml'
   workflow_dispatch:
 
 permissions:

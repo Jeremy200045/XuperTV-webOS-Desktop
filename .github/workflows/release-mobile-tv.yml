@@ -1,0 +1,122 @@
+name: Super TV v3 — Mobile & Smart TV Only (2-Min Fast Release)
+
+on:
+  push:
+    branches:
+      - v3-tauri-rust
+      - main
+    paths:
+      - 'android-kotlin/**'
+      - 'platforms/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android-kotlin:
+    name: Android & Google TV (Kotlin + ExoPlayer .apk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build, Align & Sign Native Kotlin APK
+        working-directory: android-kotlin
+        env:
+          STARLATINO_BASE: ${{ secrets.STARLATINO_BASE }}
+          STARLATINO_USER: ${{ secrets.STARLATINO_USER }}
+          STARLATINO_PASS: ${{ secrets.STARLATINO_PASS }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          LAMOVIE_BASE: ${{ secrets.LAMOVIE_BASE }}
+          ANDROIDLATINO_URL: ${{ secrets.ANDROIDLATINO_URL }}
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export BUILD_TOOLS="$(ls -d $ANDROID_HOME/build-tools/* 2>/dev/null | sort -V | tail -n 1)"
+          export PATH="$BUILD_TOOLS:$PATH"
+
+          gradle assembleRelease --no-daemon
+
+          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -f "$UNSIGNED_APK" ]; then
+            UNSIGNED_APK="$(find app/build/outputs/apk -name '*.apk' | head -n 1)"
+          fi
+
+          keytool -genkeypair -v -keystore supertv-release.jks -storetype PKCS12 \
+            -alias supertv -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass supertv2026 -keypass supertv2026 \
+            -dname "CN=Super TV, OU=Media, O=SuperTV, L=Latam, ST=AR, C=AR"
+
+          "$BUILD_TOOLS/zipalign" -p -f -v 4 "$UNSIGNED_APK" aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks supertv-release.jks \
+            --ks-key-alias supertv \
+            --ks-pass pass:supertv2026 \
+            --key-pass pass:supertv2026 \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out ../SuperTV-v3.0.0-Android-TV-Universal.apk \
+            aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose ../SuperTV-v3.0.0-Android-TV-Universal.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SuperTV-Mobile-TV-APK
+          path: SuperTV-v3.0.0-Android-TV-Universal.apk
+
+  smart-tv:
+    name: Smart TV (Samsung Tizen .wgt & LG webOS .zip)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build & Package Tizen + webOS with Universal Remote Bridge
+        run: |
+          npm ci
+          npm run build
+          mkdir -p out/tizen out/webos
+          cp -r dist/* out/tizen/
+          cp platforms/tizen/config.xml out/tizen/
+          cp platforms/smarttv-bridge.js out/tizen/
+          sed -i 's|</body>|<script src="./smarttv-bridge.js"></script></body>|' out/tizen/index.html
+          (cd out/tizen && zip -r ../../SuperTV-v3-Samsung-Tizen.wgt .)
+
+          cp -r dist/* out/webos/
+          cp platforms/webos/appinfo.json out/webos/
+          cp platforms/smarttv-bridge.js out/webos/
+          sed -i 's|</body>|<script src="./smarttv-bridge.js"></script></body>|' out/webos/index.html
+          (cd out/webos && zip -r ../../SuperTV-v3-LG-webOS.zip .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SuperTV-SmartTV-Packages
+          path: |
+            SuperTV-v3-Samsung-Tizen.wgt
+            SuperTV-v3-LG-webOS.zip
+
+  publish-mobile-tv:
+    name: Update v3.0.0 Release (Mobile & Smart TV Only)
+    needs: [android-kotlin, smart-tv]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-mobile-tv
+          merge-multiple: true
+      - name: Upload updated APK, Tizen & webOS to v3.0.0 (overwrite old)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload v3.0.0 \
+            release-mobile-tv/SuperTV-v3.0.0-Android-TV-Universal.apk \
+            release-mobile-tv/SuperTV-v3-Samsung-Tizen.wgt \
+            release-mobile-tv/SuperTV-v3-LG-webOS.zip \
+            --clobber
+          gh release delete-asset v3.0.0 app-universal-release-unsigned.apk --yes || true
+          gh release delete-asset v3.0.0 supertv-tauri.exe --yes || true
