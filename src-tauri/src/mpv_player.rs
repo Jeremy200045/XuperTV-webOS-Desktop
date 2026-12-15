@@ -155,17 +155,37 @@ impl MpvController {
 
             let wid_str = video_hwnd.to_string();
             set_opt("wid", &wid_str);
-            // Shinchiro 2026 libmpv-2.dll (libplacebo gpu-next + D3D11 hardware decode & HDR tone-mapping)
-            set_opt("vo", "gpu-next");
+            // Smart GPU auto-detection: never force hardware GPU if user has no video card / basic adapter
             #[cfg(windows)]
             {
-                set_opt("gpu-api", "d3d11");
-                set_opt("gpu-context", "d3d11");
-                set_opt("d3d11-flip", "yes");
+                let gpu = crate::gpu_detect::detect_primary_gpu();
+                let low_name = gpu.name.to_lowercase();
+                let has_real_gpu = !low_name.contains("microsoft basic")
+                    && !low_name.contains("virtual")
+                    && !low_name.contains("remote")
+                    && gpu.vendor != "unknown";
+
+                if has_real_gpu {
+                    set_opt("vo", "gpu-next,gpu");
+                    set_opt("gpu-api", "d3d11");
+                    set_opt("gpu-context", "d3d11");
+                    set_opt("d3d11-flip", "yes");
+                    set_opt("hwdec", "d3d11va,auto-safe");
+                    set_opt("tone-mapping", "bt.2446a");
+                    set_opt("dither-depth", "auto");
+                } else {
+                    // PC without dedicated/integrated GPU driver: safe software path (no black screen)
+                    set_opt("vo", "gpu,direct3d");
+                    set_opt("hwdec", "no");
+                }
             }
-            set_opt("hwdec", "auto-safe");
-            set_opt("tone-mapping", "bt.2446a");
-            set_opt("dither-depth", "auto");
+            #[cfg(not(windows))]
+            {
+                set_opt("vo", "gpu-next,gpu");
+                set_opt("hwdec", "auto-safe");
+                set_opt("tone-mapping", "bt.2446a");
+                set_opt("dither-depth", "auto");
+            }
             set_opt("vd-lavc-fast", "yes");
             set_opt("video-sync", "audio");
             set_opt("deinterlace", "auto");
@@ -272,6 +292,16 @@ impl MpvController {
             mpv,
             "demuxer-readahead-secs",
             if is_live { "12" } else { "600" },
+        );
+        mpv_set_str(
+            mpv,
+            "demuxer-lavf-probesize",
+            if is_live { "524288" } else { "1048576" },
+        );
+        mpv_set_str(
+            mpv,
+            "demuxer-lavf-analyzeduration",
+            if is_live { "0.6" } else { "1.5" },
         );
         if let Some(sec) = start_sec.filter(|&s| s > 5.0 && !is_live) {
             mpv_set_str(mpv, "start", &format!("{:.1}", sec));

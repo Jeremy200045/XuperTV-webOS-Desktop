@@ -1,10 +1,21 @@
+use once_cell::sync::Lazy;
 use reqwest::Client;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 const MAX_CACHE_BYTES: u64 = 220 * 1024 * 1024; // 220 MB cap
+const MAX_RAM_ENTRIES: usize = 180;
+const FAILED_TTL_SECS: u64 = 600; // 10 min negative cache for dead poster URLs
+const EDGE_IMG_PROXY: &str = "https://supertv-v3-worker.supertv-jeremy.workers.dev/api/img";
+
+static RAM_CACHE: Lazy<Mutex<HashMap<String, (Vec<u8>, &'static str)>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+static FAILED_CACHE: Lazy<Mutex<HashMap<String, Instant>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
 
 pub fn img_cache_dir() -> PathBuf {
     let base = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir);
@@ -38,21 +49,22 @@ fn guess_mime(url: &str, bytes: &[u8]) -> &'static str {
     "image/jpeg"
 }
 
-pub async fn get_or_fetch_image(client: &Client, url: &str) -> Result<(Vec<u8>, &'static str), String> {
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        return Err("URL inválida".to_string());
+fn ram_insert(key: String, bytes: Vec<u8>, mime: &'static str) {
+    if bytes.len() > 512 * 1024 {
+        return; // only keep lightweight posters/logos in RAM
     }
-    let path = img_cache_dir().join(cache_key(url));
-    if let Ok(bytes) = tokio::fs::read(&path).await {
-        if !bytes.is_empty() {
-            let mime = guess_mime(url, &bytes);
-            return Ok((bytes, mime));
+    if let Ok(mut map) = RAM_CACHE.lock() {
+        if map.len() >= MAX_RAM_ENTRIES {
+            map.clear();
         }
+        map.insert(key, (bytes, mime));
     }
+}
 
+async fn fetch_bytes(client: &Client, url: &str) -> Result<Vec<u8>, String> {
     let resp = client
         .get(url)
-        .timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(5))
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -63,7 +75,74 @@ pub async fn get_or_fetch_image(client: &Client, url: &str) -> Result<(Vec<u8>, 
     if bytes.is_empty() || bytes.len() > 8 * 1024 * 1024 {
         return Err("Imagen vacía o demasiado grande".to_string());
     }
+    Ok(bytes)
+}
+
+pub async fn get_or_fetch_image(client: &Client, url: &str) -> Result<(Vec<u8>, &'static str), String> {
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return Err("URL inválida".to_string());
+    }
+    let key = cache_key(url);
+
+    // 1. Instant RAM hit (<0.1ms)
+    if let Ok(map) = RAM_CACHE.lock() {
+        if let Some((bytes, mime)) = map.get(&key) {
+            return Ok((bytes.clone(), *mime));
+        }
+    }
+
+    // 2. Negative cache hit (avoid stalling scroll on dead poster URLs)
+    if let Ok(failed) = FAILED_CACHE.lock() {
+        if let Some(ts) = failed.get(&key) {
+            if ts.elapsed() < Duration::from_secs(FAILED_TTL_SECS) {
+                return Err("Cached failure".to_string());
+            }
+        }
+    }
+
+    // 3. Disk cache hit
+    let path = img_cache_dir().join(&key);
+    if let Ok(bytes) = tokio::fs::read(&path).await {
+        if !bytes.is_empty() {
+            let mime = guess_mime(url, &bytes);
+            ram_insert(key, bytes.clone(), mime);
+            return Ok((bytes, mime));
+        }
+    }
+
+    // 4. Direct network fetch (5s timeout) -> fallback to Cloudflare Edge image proxy for flaky http:// hosts
+    let bytes = match fetch_bytes(client, url).await {
+        Ok(b) => b,
+        Err(first_err) => {
+            if url.starts_with("http://") {
+                let proxied = format!("{}?url={}", EDGE_IMG_PROXY, urlencoding::encode(url));
+                match fetch_bytes(client, &proxied).await {
+                    Ok(b) => b,
+                    Err(_) => {
+                        if let Ok(mut f) = FAILED_CACHE.lock() {
+                            if f.len() > 1500 {
+                                f.clear();
+                            }
+                            f.insert(key, Instant::now());
+                        }
+                        return Err(first_err);
+                    }
+                }
+            } else {
+                if let Ok(mut f) = FAILED_CACHE.lock() {
+                    if f.len() > 1500 {
+                        f.clear();
+                    }
+                    f.insert(key, Instant::now());
+                }
+                return Err(first_err);
+            }
+        }
+    };
+
     let mime = guess_mime(url, &bytes);
+    ram_insert(key, bytes.clone(), mime);
+
     let to_write = bytes.clone();
     let url_owned = url.to_string();
     let len = bytes.len() as u64;

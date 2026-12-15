@@ -51,20 +51,24 @@ impl EpgStore {
             return;
         }
         let feeds = [
-            ("epg_ar.xml.gz", "https://epgshare01.online/epgshare01/epg_ripper_AR1.xml.gz"),
-            ("epg_co.xml.gz", "https://epgshare01.online/epgshare01/epg_ripper_CO1.xml.gz"),
-            ("epg_mx.xml.gz", "https://epgshare01.online/epgshare01/epg_ripper_MX1.xml.gz"),
+            ("epg_ar.xml.gz", "https://supertv-v3-worker.supertv-jeremy.workers.dev/api/epg?country=AR"),
+            ("epg_co.xml.gz", "https://supertv-v3-worker.supertv-jeremy.workers.dev/api/epg?country=CO"),
+            ("epg_mx.xml.gz", "https://supertv-v3-worker.supertv-jeremy.workers.dev/api/epg?country=MX"),
         ];
 
+        let (ar_bytes, co_bytes, mx_bytes) = tokio::join!(
+            fetch_or_cached_feed(client, feeds[0].0, feeds[0].1),
+            fetch_or_cached_feed(client, feeds[1].0, feeds[1].1),
+            fetch_or_cached_feed(client, feeds[2].0, feeds[2].1),
+        );
+
         let mut merged: HashMap<String, Vec<EpgProgram>> = HashMap::new();
-        for (fname, url) in feeds {
-            if let Some(xml_bytes) = fetch_or_cached_feed(client, fname, url).await {
-                let parsed = tokio::task::spawn_blocking(move || parse_xmltv(&xml_bytes))
-                    .await
-                    .unwrap_or_default();
-                for (k, progs) in parsed {
-                    merged.entry(k).or_default().extend(progs);
-                }
+        for xml_bytes in [ar_bytes, co_bytes, mx_bytes].into_iter().flatten() {
+            let parsed = tokio::task::spawn_blocking(move || parse_xmltv(&xml_bytes))
+                .await
+                .unwrap_or_default();
+            for (k, progs) in parsed {
+                merged.entry(k).or_default().extend(progs);
             }
         }
 

@@ -136,9 +136,67 @@ pub fn primary_group_name(raw: Option<&str>) -> String {
 }
 
 /// Loads ALL StarLatino Xtream movies (10,566+), series (2,384+), and live TV channels.
+static EDGE_BOOTSTRAP_CACHE: once_cell::sync::Lazy<tokio::sync::Mutex<Option<(std::time::Instant, Value)>>> =
+    once_cell::sync::Lazy::new(|| tokio::sync::Mutex::new(None));
+
+async fn fetch_edge_bootstrap(client: &Client) -> Option<Value> {
+    {
+        let guard = EDGE_BOOTSTRAP_CACHE.lock().await;
+        if let Some((ts, val)) = guard.as_ref() {
+            if ts.elapsed() < Duration::from_secs(60) {
+                return Some(val.clone());
+            }
+        }
+    }
+    let edge_url = crate::env_config::get(
+        "SUPERTV_EDGE_CATALOG_URL",
+        "https://supertv-v3-worker.supertv-jeremy.workers.dev/api/bootstrap",
+    );
+    if !edge_url.starts_with("https://") {
+        return None;
+    }
+    let resp = client
+        .get(&edge_url)
+        .timeout(Duration::from_secs(7))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let v: Value = resp.json().await.ok()?;
+    let mut guard = EDGE_BOOTSTRAP_CACHE.lock().await;
+    *guard = Some((std::time::Instant::now(), v.clone()));
+    Some(v)
+}
+
+async fn try_load_starlatino_from_edge(
+    client: &Client,
+) -> Option<(Vec<MediaItem>, Vec<MediaItem>, Vec<MediaItem>)> {
+    let v = fetch_edge_bootstrap(client).await?;
+    let parse_vec = |key: &str| -> Vec<MediaItem> {
+        v.get(key)
+            .and_then(|arr| serde_json::from_value::<Vec<MediaItem>>(arr.clone()).ok())
+            .unwrap_or_default()
+    };
+    let movies = parse_vec("movies");
+    let series = parse_vec("series");
+    let live = parse_vec("live");
+    if movies.is_empty() && series.is_empty() && live.is_empty() {
+        return None;
+    }
+    Some((movies, series, live))
+}
+
 pub async fn load_starlatino(
     client: &Client,
 ) -> (Vec<MediaItem>, Vec<MediaItem>, Vec<MediaItem>) {
+    // Fast-path: 1 single Edge-cached HTTPS call via Cloudflare (~150-400ms instead of 6 slow Xtream calls).
+    // Video playback URLs still point directly to StarLatino from the user's PC (zero 403!).
+    if let Some(edge) = try_load_starlatino_from_edge(client).await {
+        return edge;
+    }
+
     let api = format!(
         "{}/player_api.php?username={}&password={}",
         STARLATINO_BASE, STARLATINO_USER, STARLATINO_PASS
@@ -414,6 +472,16 @@ pub async fn load_xtream_series_episodes(
 
 /// Loads full TMDB Tercero catalog (16 categories × 2 pages, filtering out unreleased future movies!).
 pub async fn load_tmdb_catalog(client: &Client) -> Vec<MediaItem> {
+    if let Some(v) = fetch_edge_bootstrap(client).await {
+        if let Some(items) = v
+            .get("tmdb")
+            .and_then(|arr| serde_json::from_value::<Vec<MediaItem>>(arr.clone()).ok())
+        {
+            if !items.is_empty() {
+                return items;
+            }
+        }
+    }
     let specs: &[(&str, &str, &str)] = &[
         ("/trending/all/week", "Tendencias de la semana", ""),
         ("/movie/now_playing", "Estrenos en cartelera", "movie"),
@@ -1008,6 +1076,16 @@ pub async fn load_m3u_channels(
 }
 
 pub async fn load_androidlatino(client: &Client) -> Vec<MediaItem> {
+    if let Some(v) = fetch_edge_bootstrap(client).await {
+        if let Some(items) = v
+            .get("androidlatino")
+            .and_then(|arr| serde_json::from_value::<Vec<MediaItem>>(arr.clone()).ok())
+        {
+            if !items.is_empty() {
+                return items;
+            }
+        }
+    }
     let url = crate::env_config::get("ANDROIDLATINO_URL", "");
     if !url.starts_with("http") {
         return vec![];
