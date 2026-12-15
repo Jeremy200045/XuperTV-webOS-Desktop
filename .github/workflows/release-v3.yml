@@ -67,7 +67,7 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          STARLATINO_HOST: ${{ secrets.STARLATINO_HOST }}
+          STARLATINO_BASE: ${{ secrets.STARLATINO_BASE }}
           STARLATINO_USER: ${{ secrets.STARLATINO_USER }}
           STARLATINO_PASS: ${{ secrets.STARLATINO_PASS }}
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
@@ -150,7 +150,7 @@ jobs:
           targets: aarch64-linux-android,armv7-linux-androideabi
       - name: Build Tauri Android APK
         env:
-          STARLATINO_HOST: ${{ secrets.STARLATINO_HOST }}
+          STARLATINO_BASE: ${{ secrets.STARLATINO_BASE }}
           STARLATINO_USER: ${{ secrets.STARLATINO_USER }}
           STARLATINO_PASS: ${{ secrets.STARLATINO_PASS }}
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}

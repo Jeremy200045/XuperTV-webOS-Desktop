@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const KEYS: &[&str] = &[
-    "STARLATINO_HOST",
+    "STARLATINO_BASE",
     "STARLATINO_USER",
     "STARLATINO_PASS",
     "TMDB_API_KEY",
