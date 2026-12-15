@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -63,6 +64,8 @@ fun SuperTvVideoPlayer(
     title: String,
     isLive: Boolean,
     isFullscreen: Boolean,
+    inPipMode: Boolean = false,
+    onEnterPip: (() -> Unit)? = null,
     onToggleFullscreen: () -> Unit,
     onClose: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -223,14 +226,14 @@ fun SuperTvVideoPlayer(
             },
             update = { view ->
                 view.player = exoPlayer
-                view.useController = !isLive
+                view.useController = !isLive && !inPipMode
                 view.keepScreenOn = true
             },
             modifier = Modifier.fillMaxSize()
         )
 
-        // Top HUD overlay (always shown on VOD or when Live HUD is visible)
-        if (!isLive || showLiveHud || errorMsg != null) {
+        // Top HUD overlay (hidden cleanly in PiP mini-window)
+        if (!inPipMode && (!isLive || showLiveHud || errorMsg != null)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -280,6 +283,15 @@ fun SuperTvVideoPlayer(
                             modifier = Modifier.size(34.dp)
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = "Reconectar", tint = Color.White)
+                        }
+                    }
+                    if (onEnterPip != null) {
+                        IconButton(onClick = onEnterPip, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                Icons.Default.PictureInPictureAlt,
+                                contentDescription = "Miniatura (PiP)",
+                                tint = Color.White,
+                            )
                         }
                     }
                     IconButton(onClick = onToggleFullscreen, modifier = Modifier.size(34.dp)) {

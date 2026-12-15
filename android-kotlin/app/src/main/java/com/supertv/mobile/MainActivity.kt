@@ -1,12 +1,15 @@
 package com.supertv.mobile
 
+import android.app.PictureInPictureParams
 import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -56,6 +59,32 @@ private val AccentTeal = Color(0xFF5EEAD4)
 private val AccentGold = Color(0xFFFFB36B)
 
 class MainActivity : ComponentActivity() {
+    private val inPipState = mutableStateOf(false)
+    private var hasActivePlayer = false
+
+    fun enterPipWindow() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+                enterPictureInPictureMode(params)
+            }
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (hasActivePlayer) {
+            enterPipWindow()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPipState.value = isInPictureInPictureMode
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -70,6 +99,9 @@ class MainActivity : ComponentActivity() {
                 )
             ) {
                 SuperTvApp(
+                    inPipMode = inPipState.value,
+                    onEnterPip = { enterPipWindow() },
+                    onActivePlayerChange = { active -> hasActivePlayer = active },
                     onSetLandscape = { landscape ->
                         requestedOrientation = if (landscape) {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -135,7 +167,12 @@ private fun sectionIcon(s: NavSection): ImageVector = when (s) {
 }
 
 @Composable
-fun SuperTvApp(onSetLandscape: (Boolean) -> Unit) {
+fun SuperTvApp(
+    inPipMode: Boolean,
+    onEnterPip: () -> Unit,
+    onActivePlayerChange: (Boolean) -> Unit,
+    onSetLandscape: (Boolean) -> Unit,
+) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
     val prefs = remember { context.getSharedPreferences("supertv_prefs", Context.MODE_PRIVATE) }
@@ -184,6 +221,7 @@ fun SuperTvApp(onSetLandscape: (Boolean) -> Unit) {
     }
 
     LaunchedEffect(fullscreenPlay) {
+        onActivePlayerChange(fullscreenPlay != null)
         if (!isTv) onSetLandscape(fullscreenPlay != null)
     }
 
@@ -233,6 +271,8 @@ fun SuperTvApp(onSetLandscape: (Boolean) -> Unit) {
             title = title,
             isLive = isLive,
             isFullscreen = true,
+            inPipMode = inPipMode,
+            onEnterPip = onEnterPip,
             onToggleFullscreen = { fullscreenPlay = null },
             onClose = { fullscreenPlay = null },
             modifier = Modifier.fillMaxSize().background(Color.Black),
@@ -1044,6 +1084,7 @@ private fun MobileLiveScreen(
                     title = ch.title,
                     isLive = true,
                     isFullscreen = false,
+                    onEnterPip = { onFullscreen(ch) },
                     onToggleFullscreen = { onFullscreen(ch) },
                     modifier = Modifier.fillMaxSize(),
                 )
