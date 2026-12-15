@@ -10,7 +10,11 @@ const tauriListen: (event: string, cb: (ev: { payload: any }) => void) => Promis
   : webListen;
 
 if (!IS_TAURI) {
-  window.addEventListener('DOMContentLoaded', () => mountWebToolbar());
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', () => mountWebToolbar());
+  } else {
+    mountWebToolbar();
+  }
 }
 
 function cachedImg(url?: string | null): string {

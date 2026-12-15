@@ -206,11 +206,11 @@ class WebVideoSlot {
 let slot1: WebVideoSlot | null = null;
 let slot2: WebVideoSlot | null = null;
 function getSlot1() {
-  if (!slot1) slot1 = new WebVideoSlot('supertv-web-video-1', 5);
+  if (!slot1) slot1 = new WebVideoSlot('supertv-web-video-1', 15);
   return slot1;
 }
 function getSlot2() {
-  if (!slot2) slot2 = new WebVideoSlot('supertv-web-video-2', 5);
+  if (!slot2) slot2 = new WebVideoSlot('supertv-web-video-2', 15);
   return slot2;
 }
 
@@ -313,17 +313,25 @@ function buildRows(items: any[], limitPerRow = 28) {
     .map(([title, list]) => ({ title, items: list }));
 }
 
-function buildSnapshot(source = 'principal', tab = 'home') {
+function buildSnapshot(source = 'principal', tab = 'home', serviceFilter?: string | null) {
   const allVod = [...catalog.movies, ...catalog.series, ...catalog.tmdb];
   let filtered = allVod;
-  if (source === 'starlatino_xtream') filtered = [...catalog.movies, ...catalog.series];
-  else if (source === 'tmdb_tercero') filtered = [...catalog.tmdb];
+  if (source === 'starlatino_xtream' || source === 'starlatino') filtered = [...catalog.movies, ...catalog.series];
+  else if (source === 'tmdb_tercero' || source === 'tmdb') filtered = [...catalog.tmdb];
 
   if (tab === 'movies') filtered = filtered.filter((i) => i.kind === 'movie');
   else if (tab === 'series') filtered = filtered.filter((i) => i.kind === 'series');
   else if (tab === 'anime') filtered = filtered.filter((i) => i.is_anime);
   else if (tab === 'kids') filtered = filtered.filter((i) => i.is_kids);
   else if (tab === 'novelas') filtered = filtered.filter((i) => /novela|telenovela|turca/i.test(`${i.title} ${i.group || ''}`));
+
+  if (serviceFilter) {
+    const sf = String(serviceFilter).toLowerCase();
+    const byService = filtered.filter((i) =>
+      `${i.group || ''} ${i.title || ''}`.toLowerCase().includes(sf)
+    );
+    if (byService.length > 0) filtered = byService;
+  }
 
   const hero = filtered.filter((i) => i.backdrop_url || i.poster_url).slice(0, 10);
   const rows = buildRows(filtered);
@@ -395,6 +403,50 @@ async function loadWebCatalog() {
 /* ─────────────────────────── WEB FLOATING CONTROLS ─────────────────────────── */
 export function mountWebToolbar() {
   if (IS_TAURI || document.getElementById('supertv-web-bar')) return;
+  document.title = 'Super TV v3 Web';
+  document.body.classList.add('is-web-mode');
+
+  const style = document.createElement('style');
+  style.id = 'supertv-web-style';
+  style.textContent = `
+    body.is-web-mode, html {
+      background: #0b0e14 !important;
+      overflow-x: hidden !important;
+    }
+    body.is-web-mode #live-video-hole,
+    body.is-web-mode #live-video-hole-2,
+    body.is-web-mode .live-video-frame,
+    body.is-web-mode .live-video-stage,
+    body.is-web-mode .player-video-hole,
+    body.is-web-mode .detail-video-hole {
+      background: #000 !important;
+      box-shadow: none !important;
+    }
+    body.is-web-mode .live-overlay-top,
+    body.is-web-mode .live-overlay-bottom,
+    body.is-web-mode .live-controls,
+    body.is-web-mode .live-empty-prompt,
+    body.is-web-mode .player-hud,
+    body.is-web-mode .player-topbar,
+    body.is-web-mode .player-bottombar {
+      z-index: 30 !important;
+    }
+    body.is-web-mode .live-shell {
+      height: calc(100vh - 148px) !important;
+      max-height: calc(100vh - 148px) !important;
+    }
+    body.is-web-mode .dock-wrap,
+    body.is-web-mode .bottom-dock {
+      bottom: 12px !important;
+      z-index: 90 !important;
+    }
+    body.is-web-mode .modal-backdrop,
+    body.is-web-mode .modal-overlay {
+      z-index: 120 !important;
+    }
+  `;
+  document.head.appendChild(style);
+
   const bar = document.createElement('div');
   bar.id = 'supertv-web-bar';
   bar.style.cssText = `
@@ -448,11 +500,28 @@ export async function webInvoke<T>(cmd: string, args: Record<string, any> = {}):
     case 'load_all_catalogs':
       return (await loadWebCatalog()) as T;
     case 'get_catalog_view':
-      return buildSnapshot(args.source || 'principal', args.tab || 'home') as T;
+      return buildSnapshot(
+        args.sourceFilter || args.source || 'principal',
+        args.section || args.tab || 'home',
+        args.serviceFilter || null
+      ) as T;
     case 'get_live_channels': {
-      const catId = args.categoryId || args.category_id || '';
-      const list = catId ? catalog.live.filter((c) => c.category_id === catId || c.group === catId) : catalog.live;
-      return list as T;
+      const catId = String(args.categoryId || args.category_id || '').trim();
+      const groupFilter = String(args.groupFilter || '').trim().toLowerCase();
+      const q = String(args.query || '').trim().toLowerCase();
+      let list = catalog.live;
+      if (catId && catId !== 'all' && catId !== '__all__') {
+        const byCat = list.filter((c) => c.category_id === catId || c.group === catId);
+        if (byCat.length > 0) list = byCat;
+      }
+      if (groupFilter) {
+        list = list.filter((c) => String(c.group || '').toLowerCase() === groupFilter);
+      }
+      if (q) {
+        list = list.filter((c) => String(c.title || '').toLowerCase().includes(q));
+      }
+      const groups = Array.from(new Set(list.map((c) => String(c.group || 'TV en vivo')))).sort();
+      return [list, groups] as unknown as T;
     }
     case 'search_catalog': {
       const q = String(args.query || '').trim().toLowerCase();
@@ -462,10 +531,18 @@ export async function webInvoke<T>(cmd: string, args: Record<string, any> = {}):
     }
     case 'get_popular_items':
       return [...catalog.tmdb, ...catalog.movies].slice(0, 24) as unknown as T;
-    case 'get_service_sections':
-      return buildRows([...catalog.movies, ...catalog.series, ...catalog.tmdb]) as unknown as T;
+    case 'get_service_sections': {
+      const label = String(args.serviceLabel || '').trim().toLowerCase();
+      const pool = [...catalog.movies, ...catalog.series, ...catalog.tmdb];
+      const matched = label
+        ? pool.filter((i) => `${i.group || ''} ${i.title || ''}`.toLowerCase().includes(label))
+        : pool;
+      return buildRows(matched.length > 0 ? matched : pool) as unknown as T;
+    }
     case 'get_series_episodes': {
-      const sid = args.item?.xtream_series_id || args.seriesId || '';
+      const sid = String(
+        args.xtreamSeriesId || args.item?.xtream_series_id || args.seriesId || ''
+      ).trim();
       const worker = getWorkerUrl();
       if (worker && sid) {
         try {
@@ -510,8 +587,12 @@ export async function webInvoke<T>(cmd: string, args: Record<string, any> = {}):
     case 'resolve_live_channel': {
       const ch = args.channel || {};
       return {
+        id: ch.id || 'web_live',
+        label: `${ch.source_name || 'TV'} · Web`,
+        language: 'Latino',
         stream_url: ch.stream_url || '',
         http_headers: ch.http_headers || {},
+        verified: true,
       } as unknown as T;
     }
     case 'get_detail_meta': {
