@@ -636,19 +636,37 @@ async fn get_live_channels(
     Ok((filtered, groups))
 }
 
-#[tauri::command]
-async fn resolve_live_channel(
-    state: State<'_, AppState>,
-    channel: MediaItem,
-    is_retry: Option<bool>,
+const LIVE_PREFETCH_TTL_SECS: u64 = 90;
+
+async fn cache_live_result(
+    live_prefetch: &Arc<RwLock<HashMap<String, (Instant, StreamServer)>>>,
+    channel_id: &str,
+    srv: &StreamServer,
+) {
+    let mut guard = live_prefetch.write().await;
+    if guard.len() > 40 {
+        guard.retain(|_, (ts, _)| ts.elapsed() < Duration::from_secs(LIVE_PREFETCH_TTL_SECS));
+    }
+    guard.insert(channel_id.to_string(), (Instant::now(), srv.clone()));
+}
+
+async fn resolve_live_inner(
+    client: &Client,
+    magis: &Arc<MagisBackend>,
+    store: &Arc<RwLock<CatalogStore>>,
+    live_prefetch: &Arc<RwLock<HashMap<String, (Instant, StreamServer)>>>,
+    fast_stream: &Arc<fast_stream::FastStreamEngine>,
+    channel: &MediaItem,
+    retry: bool,
+    record_telemetry: bool,
 ) -> Result<StreamServer, String> {
-    let retry = is_retry.unwrap_or(false);
-    // 0ms Instant Zapping hit from background pre-resolver cache!
+    let started = Instant::now();
+    // 0ms Instant Zapping hit from the background pre-resolver cache.
     if !retry {
         let cached = {
-            let guard = state.live_prefetch.read().await;
+            let guard = live_prefetch.read().await;
             guard.get(&channel.id).and_then(|(ts, srv)| {
-                if ts.elapsed() < Duration::from_secs(90) {
+                if ts.elapsed() < Duration::from_secs(LIVE_PREFETCH_TTL_SECS) {
                     Some(srv.clone())
                 } else {
                     None
@@ -656,21 +674,25 @@ async fn resolve_live_channel(
             })
         };
         if let Some(srv) = cached {
+            if record_telemetry {
+                fast_stream.record_live_resolve(0, true);
+            }
             return Ok(srv);
         }
     }
 
-    if channel.is_backend_item && state.magis.is_ready() {
+    let resolved = if channel.is_backend_item && magis.is_ready() {
         if retry {
-            state.magis.abort_media(&state.client).await;
+            magis.abort_media(client).await;
         }
-        match state.magis.resolve_live(&state.client, &channel).await {
-            Ok(srv) => return Ok(srv),
+        match magis.resolve_live(client, channel).await {
+            Ok(srv) => Ok(srv),
             Err(err) => {
                 // If Magis/TvPlus failed (e.g. [sin playlist]), try exact title match in StarLatino/AndroidLatino
                 let target = norm_search(&channel.title);
+                let mut alt_srv = None;
                 if !target.is_empty() {
-                    let guard = state.store.read().await;
+                    let guard = store.read().await;
                     for (cat_id, list) in &guard.live_by_cat {
                         if cat_id.starts_with("magis_") {
                             continue;
@@ -680,7 +702,7 @@ async fn resolve_live_channel(
                                 && norm_search(&c.title) == target
                         }) {
                             if let Some(ref alt_url) = alt.stream_url {
-                                return Ok(StreamServer {
+                                alt_srv = Some(StreamServer {
                                     id: format!("live_alt_{}", alt.id),
                                     label: format!("{} (respaldo)", alt.source_name),
                                     language: "Latino".to_string(),
@@ -688,70 +710,106 @@ async fn resolve_live_channel(
                                     http_headers: alt.http_headers.clone(),
                                     verified: true,
                                 });
+                                break;
                             }
                         }
                     }
                 }
-                return Err(err);
+                alt_srv.ok_or(err)
             }
         }
+    } else {
+        let url = channel.stream_url.clone().unwrap_or_default();
+        if url.starts_with("http") {
+            Ok(StreamServer {
+                id: format!("live_{}", channel.id),
+                label: channel.source_name.clone(),
+                language: "Latino".to_string(),
+                stream_url: url,
+                http_headers: channel.http_headers.clone(),
+                verified: true,
+            })
+        } else {
+            Err("Sin señal disponible para este canal.".to_string())
+        }
+    };
+
+    let elapsed = started.elapsed().as_millis() as u64;
+    match resolved {
+        Ok(srv) => {
+            if record_telemetry {
+                fast_stream.record_live_resolve(elapsed, false);
+            }
+            cache_live_result(live_prefetch, &channel.id, &srv).await;
+            Ok(srv)
+        }
+        Err(err) => {
+            if record_telemetry {
+                fast_stream.record_live_resolve(elapsed, false);
+            }
+            Err(err)
+        }
     }
-    let url = channel.stream_url.clone().unwrap_or_default();
-    if url.starts_with("http") {
-        return Ok(StreamServer {
-            id: format!("live_{}", channel.id),
-            label: channel.source_name.clone(),
-            language: "Latino".to_string(),
-            stream_url: url,
-            http_headers: channel.http_headers.clone(),
-            verified: true,
-        });
-    }
-    Err("Sin señal disponible para este canal.".to_string())
 }
 
-/// Zero-Latency Zapping: silently pre-resolves neighbor channels in background into memory cache.
 #[tauri::command]
-async fn prefetch_live_channels(state: State<'_, AppState>, channels: Vec<MediaItem>) -> Result<(), String> {
-    for ch in channels.into_iter().take(2) {
-        let already = {
-            let guard = state.live_prefetch.read().await;
-            guard
-                .get(&ch.id)
-                .is_some_and(|(ts, _)| ts.elapsed() < Duration::from_secs(75))
-        };
-        if already {
-            continue;
-        }
+async fn resolve_live_channel(
+    state: State<'_, AppState>,
+    channel: MediaItem,
+    is_retry: Option<bool>,
+) -> Result<StreamServer, String> {
+    resolve_live_inner(
+        &state.client,
+        &state.magis,
+        &state.store,
+        &state.live_prefetch,
+        &state.fast_stream,
+        &channel,
+        is_retry.unwrap_or(false),
+        true,
+    )
+    .await
+}
+
+/// Zero-Latency Zapping: resolve the first channel inline (so the initial channel
+/// is warm) and pre-resolve the next two neighbors in the background.
+#[tauri::command]
+async fn prefetch_live_channels(
+    state: State<'_, AppState>,
+    channels: Vec<MediaItem>,
+) -> Result<Option<StreamServer>, String> {
+    let mut iter = channels.into_iter();
+    let first = iter.next();
+    let mut first_srv = None;
+
+    if let Some(ch) = first {
+        first_srv = resolve_live_inner(
+            &state.client,
+            &state.magis,
+            &state.store,
+            &state.live_prefetch,
+            &state.fast_stream,
+            &ch,
+            false,
+            true,
+        )
+        .await
+        .ok();
+    }
+
+    for ch in iter.take(2) {
         let client = state.client.clone();
         let magis = Arc::clone(&state.magis);
+        let store = Arc::clone(&state.store);
         let cache = Arc::clone(&state.live_prefetch);
+        let fast = Arc::clone(&state.fast_stream);
         tokio::spawn(async move {
-            let srv = if ch.is_backend_item && magis.is_ready() {
-                magis.resolve_live(&client, &ch).await.ok()
-            } else {
-                ch.stream_url
-                    .as_deref()
-                    .filter(|u| u.starts_with("http"))
-                    .map(|u| StreamServer {
-                        id: format!("live_{}", ch.id),
-                        label: ch.source_name.clone(),
-                        language: "Latino".to_string(),
-                        stream_url: u.to_string(),
-                        http_headers: ch.http_headers.clone(),
-                        verified: true,
-                    })
-            };
-            if let Some(s) = srv {
-                let mut guard = cache.write().await;
-                if guard.len() > 40 {
-                    guard.retain(|_, (ts, _)| ts.elapsed() < Duration::from_secs(90));
-                }
-                guard.insert(ch.id, (Instant::now(), s));
-            }
+            let _ = resolve_live_inner(&client, &magis, &store, &cache, &fast, &ch, false, false)
+                .await;
         });
     }
-    Ok(())
+
+    Ok(first_srv)
 }
 
 #[tauri::command]
@@ -1251,7 +1309,7 @@ fn mpv_open(
     w: i32,
     h: i32,
     start_sec: Option<f64>,
-) -> Result<(), String> {
+) -> Result<u64, String> {
     #[cfg(windows)]
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
     #[cfg(not(windows))]
@@ -1266,7 +1324,8 @@ fn mpv_open(
         is_live,
         muted,
         start_sec,
-    )
+    )?;
+    Ok(state.mpv.playback_serial())
 }
 
 #[tauri::command]
@@ -1628,11 +1687,19 @@ async fn download_stream(
 fn mpv_get_stats(state: State<'_, AppState>) -> serde_json::Value {
     let mut v = state.mpv.get_stats();
     let tele = state.fast_stream.get_telemetry();
+    let live = state.fast_stream.get_live_telemetry();
     if let Some(obj) = v.as_object_mut() {
         obj.insert("gpu_name".to_string(), serde_json::json!(state.gpu.name));
         obj.insert("resolve_ms".to_string(), serde_json::json!(tele.resolve_ms));
         obj.insert("cache_hit".to_string(), serde_json::json!(tele.cache_hit));
-        obj.insert("buffer_profile".to_string(), serde_json::json!(tele.buffer_profile));
+        obj.insert(
+            "live_resolve_ms".to_string(),
+            serde_json::json!(live.resolve_ms),
+        );
+        obj.insert(
+            "live_cache_hit".to_string(),
+            serde_json::json!(live.cache_hit),
+        );
     }
     v
 }

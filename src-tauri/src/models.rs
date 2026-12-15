@@ -114,6 +114,7 @@ pub struct PlayerStatus {
     pub playing: bool,
     pub muted: bool,
     pub buffering: bool,
+    pub stalled: bool,
     pub position: f64,
     pub duration: f64,
     pub buffer_secs: f64,
@@ -123,6 +124,8 @@ pub struct PlayerStatus {
     pub audio_tracks: Vec<TrackInfo>,
     pub sub_tracks: Vec<TrackInfo>,
     pub error: Option<String>,
+    pub playback_serial: u64,
+    pub first_frame_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

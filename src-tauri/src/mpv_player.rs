@@ -5,6 +5,7 @@ use std::os::raw::{c_char, c_double, c_int, c_void};
 use std::path::PathBuf;
 use std::ptr;
 use std::sync::Mutex;
+use std::time::Instant;
 
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -61,6 +62,20 @@ struct MpvHandle {
     gpu_mode: String,
     shader_dir: PathBuf,
     shader_ver: u64,
+    buffer_profile: String,
+    is_live: bool,
+    shaders_active: bool,
+    has_hw_gpu: bool,
+    open_started_at: Option<Instant>,
+    first_frame_ms: Option<u64>,
+    open_count: u64,
+    opened_url: String,
+    previous_path: String,
+    media_loaded: bool,
+    open_cmd_ms: Option<u64>,
+    file_loaded_ms: Option<u64>,
+    first_audio_ms: Option<u64>,
+    first_video_ms: Option<u64>,
 }
 
 unsafe impl Send for MpvHandle {}
@@ -82,14 +97,91 @@ impl Drop for MpvHandle {
     }
 }
 
+impl MpvHandle {
+    /// Records the first observable stage of a new playback session.
+    ///
+    /// mpv does not expose an event loop in this player, so this is sampled by
+    /// the status poll. A 80 ms poll during tune keeps the error below one frame
+    /// batch while avoiding a background event thread just for telemetry.
+    fn refresh_open_stages(&mut self) {
+        if !self.active {
+            return;
+        }
+        let Some(started) = self.open_started_at else {
+            return;
+        };
+        let elapsed_ms = || started.elapsed().as_millis() as u64;
+
+        if !self.media_loaded {
+            let path = mpv_get_str(self, "path").unwrap_or_default();
+            let path_matches = !path.is_empty() && path == self.opened_url;
+            let path_changed = !path.is_empty() && path != self.previous_path;
+
+            if path_matches || path_changed {
+                self.media_loaded = true;
+                self.file_loaded_ms = Some(elapsed_ms());
+            } else if path.is_empty() && self.previous_path.is_empty() {
+                // Some streams do not expose `path` immediately. In that case
+                // only accept media params when there was no previous media.
+                let has_media = mpv_get_f64(self, "video-params/w") > 0.0
+                    || mpv_get_str(self, "audio-codec")
+                        .map(|c| !c.is_empty() && c != "no")
+                        .unwrap_or(false);
+                if has_media {
+                    self.media_loaded = true;
+                    self.file_loaded_ms = Some(elapsed_ms());
+                }
+            }
+        }
+
+        if self.media_loaded {
+            if self.first_audio_ms.is_none() {
+                let codec = mpv_get_str(self, "audio-codec").unwrap_or_default();
+                let aid = mpv_get_str(self, "aid").unwrap_or_default();
+                if !codec.is_empty() && codec != "no" && aid != "no" {
+                    self.first_audio_ms = Some(elapsed_ms());
+                }
+            }
+            if self.first_video_ms.is_none() {
+                let width = mpv_get_f64(self, "video-params/w");
+                let height = mpv_get_f64(self, "video-params/h");
+                if width > 0.0 && height > 0.0 {
+                    self.first_video_ms = Some(elapsed_ms());
+                }
+            }
+        }
+    }
+
+    fn refresh_first_frame(&mut self) {
+        if self.first_frame_ms.is_some() || !self.active || !self.media_loaded {
+            return;
+        }
+        let Some(started) = self.open_started_at else {
+            return;
+        };
+        let pos = mpv_get_f64(self, "time-pos");
+        let has_video = mpv_get_f64(self, "video-params/w") > 0.0;
+        let has_audio = mpv_get_str(self, "audio-codec")
+            .map(|c| !c.is_empty() && c != "no")
+            .unwrap_or(false);
+        if pos > 0.01 && (has_video || has_audio) {
+            self.first_frame_ms = Some(started.elapsed().as_millis() as u64);
+        }
+    }
+}
+
 pub struct MpvController {
     inner: Mutex<Option<MpvHandle>>,
+    desired_profile: Mutex<String>,
+    desired_gpu: Mutex<String>,
 }
 
 impl MpvController {
     pub fn new() -> Self {
         Self {
             inner: Mutex::new(None),
+            desired_profile: Mutex::new("instant".to_string()),
+            desired_gpu: Mutex::new("auto".to_string()),
         }
     }
 
@@ -98,6 +190,16 @@ impl MpvController {
         parent_hwnd: isize,
         resource_dir: Option<PathBuf>,
     ) -> Result<(), String> {
+        let desired_profile = self
+            .desired_profile
+            .lock()
+            .map(|p| p.clone())
+            .unwrap_or_else(|_| "instant".to_string());
+        let desired_gpu = self
+            .desired_gpu
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| "auto".to_string());
         let mut guard = self.inner.lock().map_err(|e| e.to_string())?;
         if guard.is_some() {
             return Ok(());
@@ -157,7 +259,7 @@ impl MpvController {
             set_opt("wid", &wid_str);
             // Smart GPU auto-detection: never force hardware GPU if user has no video card / basic adapter
             #[cfg(windows)]
-            {
+            let has_hw_gpu = {
                 let gpu = crate::gpu_detect::detect_primary_gpu();
                 let low_name = gpu.name.to_lowercase();
                 let has_real_gpu = !low_name.contains("microsoft basic")
@@ -178,14 +280,16 @@ impl MpvController {
                     set_opt("vo", "gpu,direct3d");
                     set_opt("hwdec", "no");
                 }
-            }
+                has_real_gpu
+            };
             #[cfg(not(windows))]
-            {
+            let has_hw_gpu = {
                 set_opt("vo", "gpu-next,gpu");
                 set_opt("hwdec", "auto-safe");
                 set_opt("tone-mapping", "bt.2446a");
                 set_opt("dither-depth", "auto");
-            }
+                true
+            };
             set_opt("vd-lavc-fast", "yes");
             set_opt("video-sync", "audio");
             set_opt("deinterlace", "auto");
@@ -222,7 +326,7 @@ impl MpvController {
                 return Err(format!("mpv_initialize falló con código {}", rc));
             }
 
-            *guard = Some(MpvHandle {
+            let handle = MpvHandle {
                 _lib: lib,
                 ctx,
                 #[cfg(windows)]
@@ -237,10 +341,28 @@ impl MpvController {
                 free,
                 destroy,
                 active: false,
-                gpu_mode: "auto".to_string(),
+                gpu_mode: desired_gpu,
                 shader_dir,
                 shader_ver: 0,
-            });
+                buffer_profile: desired_profile,
+                is_live: false,
+                shaders_active: false,
+                has_hw_gpu,
+                open_started_at: None,
+                first_frame_ms: None,
+                open_count: 0,
+                opened_url: String::new(),
+                previous_path: String::new(),
+                media_loaded: false,
+                open_cmd_ms: None,
+                file_loaded_ms: None,
+                first_audio_ms: None,
+                first_video_ms: None,
+            };
+            apply_hwdec_mode(&handle);
+            let profile = handle.buffer_profile.clone();
+            apply_buffer_options(&handle, &profile, false);
+            *guard = Some(handle);
         }
         Ok(())
     }
@@ -287,22 +409,22 @@ impl MpvController {
         } else {
             mpv_set_str(mpv, "referrer", "");
         }
-        mpv_set_str(mpv, "cache-secs", if is_live { "12" } else { "600" });
-        mpv_set_str(
-            mpv,
-            "demuxer-readahead-secs",
-            if is_live { "12" } else { "600" },
-        );
-        mpv_set_str(
-            mpv,
-            "demuxer-lavf-probesize",
-            if is_live { "524288" } else { "1048576" },
-        );
-        mpv_set_str(
-            mpv,
-            "demuxer-lavf-analyzeduration",
-            if is_live { "0.6" } else { "1.5" },
-        );
+        let started = Instant::now();
+        mpv.is_live = is_live;
+        mpv.open_started_at = Some(started);
+        mpv.first_frame_ms = None;
+        mpv.open_cmd_ms = None;
+        mpv.file_loaded_ms = None;
+        mpv.first_audio_ms = None;
+        mpv.first_video_ms = None;
+        mpv.media_loaded = false;
+        // Keep the outgoing media path so a live->live switch can distinguish
+        // the old file from the new one before it reports a first frame.
+        mpv.previous_path = mpv_get_str(mpv, "path").unwrap_or_default();
+        mpv.opened_url = url.to_string();
+        mpv.open_count = mpv.open_count.saturating_add(1);
+        let profile = mpv.buffer_profile.clone();
+        apply_buffer_options(mpv, &profile, is_live);
         if let Some(sec) = start_sec.filter(|&s| s > 5.0 && !is_live) {
             mpv_set_str(mpv, "start", &format!("{:.1}", sec));
         } else {
@@ -312,9 +434,18 @@ impl MpvController {
         mpv_set_str(mpv, "pause", "no");
 
         mpv_cmd(mpv, &["loadfile", url, "replace"])?;
+        mpv.open_cmd_ms = Some(started.elapsed().as_millis() as u64);
         mpv.active = true;
         apply_window_bounds(mpv);
         Ok(())
+    }
+
+    pub fn playback_serial(&self) -> u64 {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|mpv| mpv.open_count))
+            .unwrap_or(0)
     }
 
     pub fn stop(&self) {
@@ -322,6 +453,15 @@ impl MpvController {
             if let Some(mpv) = guard.as_mut() {
                 let _ = mpv_cmd(mpv, &["stop"]);
                 mpv.active = false;
+                mpv.open_started_at = None;
+                mpv.first_frame_ms = None;
+                mpv.opened_url.clear();
+                mpv.previous_path.clear();
+                mpv.media_loaded = false;
+                mpv.open_cmd_ms = None;
+                mpv.file_loaded_ms = None;
+                mpv.first_audio_ms = None;
+                mpv.first_video_ms = None;
                 mpv.bounds.visible = false;
                 apply_window_bounds(mpv);
             }
@@ -453,45 +593,27 @@ impl MpvController {
     }
 
     pub fn set_gpu_mode(&self, mode: &str) {
+        if let Ok(mut desired) = self.desired_gpu.lock() {
+            *desired = mode.to_string();
+        }
         if let Ok(mut guard) = self.inner.lock() {
             if let Some(mpv) = guard.as_mut() {
-                let hwdec = match mode {
-                    "nvdec" | "nvidia" => "nvdec-copy,d3d11va-copy,auto-safe",
-                    "d3d11" | "nvidia_legacy" | "amd" | "intel" => "d3d11va-copy,auto-safe",
-                    "dxva2" => "dxva2-copy,auto-safe",
-                    "cpu" => "no",
-                    _ => "auto-safe",
-                };
                 mpv.gpu_mode = mode.to_string();
-                mpv_set_str(mpv, "hwdec", hwdec);
+                apply_hwdec_mode(mpv);
             }
         }
     }
 
     /// Applies one of 3 startup/buffering profiles: "instant" | "balanced" | "stable"
     pub fn set_buffer_profile(&self, profile: &str) {
-        if let Ok(guard) = self.inner.lock() {
-            if let Some(mpv) = guard.as_ref() {
-                match profile {
-                    "instant" => {
-                        mpv_set_str(mpv, "demuxer-lavf-probesize", "524288");
-                        mpv_set_str(mpv, "demuxer-lavf-analyzeduration", "0.8");
-                        mpv_set_str(mpv, "cache-pause-wait", "0.5");
-                        mpv_set_str(mpv, "stream-buffer-size", "2MiB");
-                    }
-                    "stable" => {
-                        mpv_set_str(mpv, "demuxer-lavf-probesize", "2097152");
-                        mpv_set_str(mpv, "demuxer-lavf-analyzeduration", "2.5");
-                        mpv_set_str(mpv, "cache-pause-wait", "3.0");
-                        mpv_set_str(mpv, "stream-buffer-size", "8MiB");
-                    }
-                    _ => {
-                        mpv_set_str(mpv, "demuxer-lavf-probesize", "1048576");
-                        mpv_set_str(mpv, "demuxer-lavf-analyzeduration", "1.5");
-                        mpv_set_str(mpv, "cache-pause-wait", "1.0");
-                        mpv_set_str(mpv, "stream-buffer-size", "4MiB");
-                    }
-                }
+        if let Ok(mut desired) = self.desired_profile.lock() {
+            *desired = profile.to_string();
+        }
+        if let Ok(mut guard) = self.inner.lock() {
+            if let Some(mpv) = guard.as_mut() {
+                mpv.buffer_profile = profile.to_string();
+                let is_live = mpv.is_live;
+                apply_buffer_options(mpv, profile, is_live);
             }
         }
     }
@@ -503,12 +625,19 @@ impl MpvController {
             .ok_or_else(|| "Reproductor no inicializado".to_string())?;
 
         if !opts.enabled {
+            mpv.shaders_active = false;
             mpv_set_str(mpv, "glsl-shaders", "");
             mpv_set_str(mpv, "vf", "");
             mpv_set_str(mpv, "scale", "bilinear");
             mpv_set_str(mpv, "deband", "no");
+            apply_hwdec_mode(mpv);
             return Ok("Escalado GPU desactivado".to_string());
         }
+
+        mpv.shaders_active = (opts.scaling_type != "OFF"
+            && opts.scaling_type != "SharpBilinear"
+            && opts.scaling_type != "Integer")
+            || opts.frame_gen != "OFF";
 
         let mut shaders: Vec<String> = Vec::new();
         let scale: &str;
@@ -602,6 +731,8 @@ impl MpvController {
             mpv_set_str(mpv, "vf", "");
         }
 
+        apply_hwdec_mode(mpv);
+
         Ok(format!(
             "Escalado nativo activo: {} · {}",
             opts.scaling_type,
@@ -620,11 +751,14 @@ impl MpvController {
             .ok_or_else(|| "Reproductor no inicializado".to_string())?;
 
         if items.is_empty() {
+            mpv.shaders_active = false;
             mpv_set_str(mpv, "glsl-shaders", "");
             mpv_set_str(mpv, "scale", "bilinear");
+            apply_hwdec_mode(mpv);
             return Ok("Shaders GPU desactivados".to_string());
         }
 
+        mpv.shaders_active = true;
         mpv.shader_ver += 1;
         let ver = mpv.shader_ver;
         let mut paths = Vec::new();
@@ -645,21 +779,25 @@ impl MpvController {
         mpv_set_str(mpv, "scale", "spline36");
         mpv_set_str(mpv, "sigmoid-upscaling", "no");
         mpv_set_str(mpv, "glsl-shaders", &paths.join(";"));
+        apply_hwdec_mode(mpv);
         Ok(format!("Shaders GPU activos: {}", paths.len()))
     }
 
     pub fn get_status(&self) -> PlayerStatus {
-        let guard = match self.inner.lock() {
+        let mut guard = match self.inner.lock() {
             Ok(g) => g,
             Err(_) => return empty_status(),
         };
-        let Some(mpv) = guard.as_ref() else {
+        let Some(mpv) = guard.as_mut() else {
             return empty_status();
         };
+        mpv.refresh_open_stages();
+        mpv.refresh_first_frame();
         let paused = mpv_get_str(mpv, "pause").as_deref() == Some("yes");
         let muted = mpv_get_str(mpv, "mute").as_deref() == Some("yes");
         let buffering = mpv_get_str(mpv, "paused-for-cache").as_deref() == Some("yes")
             || mpv_get_str(mpv, "core-idle").as_deref() == Some("yes");
+        let stalled = mpv.active && buffering;
         let pos = mpv_get_f64(mpv, "time-pos");
         let dur = mpv_get_f64(mpv, "duration");
         let buf = mpv_get_f64(mpv, "demuxer-cache-duration");
@@ -673,7 +811,8 @@ impl MpvController {
             active: mpv.active,
             playing: mpv.active && !paused,
             muted,
-            buffering: mpv.active && buffering && pos <= 0.1,
+            buffering: stalled && pos <= 0.1,
+            stalled,
             position: pos,
             duration: dur,
             buffer_secs: buf,
@@ -683,16 +822,20 @@ impl MpvController {
             audio_tracks,
             sub_tracks,
             error: None,
+            playback_serial: mpv.open_count,
+            first_frame_ms: mpv.first_frame_ms,
         }
     }
 
     pub fn get_stats(&self) -> serde_json::Value {
-        let Ok(guard) = self.inner.lock() else {
+        let Ok(mut guard) = self.inner.lock() else {
             return serde_json::json!({});
         };
-        let Some(mpv) = guard.as_ref() else {
+        let Some(mpv) = guard.as_mut() else {
             return serde_json::json!({});
         };
+        mpv.refresh_open_stages();
+        mpv.refresh_first_frame();
         let width = mpv_get_f64(mpv, "video-params/w") as i64;
         let height = mpv_get_f64(mpv, "video-params/h") as i64;
         let fps = mpv_get_f64(mpv, "estimated-vf-fps");
@@ -716,9 +859,107 @@ impl MpvController {
             "cache_secs": cache_secs,
             "cache_kb": cache_kb,
             "speed": speed,
-            "gpu_mode": mpv.gpu_mode,
+            "gpu_mode": mpv.gpu_mode.clone(),
+            "buffer_profile": mpv.buffer_profile.clone(),
+            "is_live": mpv.is_live,
+            "first_frame_ms": mpv.first_frame_ms,
+            "open_count": mpv.open_count,
+            "playback_serial": mpv.open_count,
+            "open_cmd_ms": mpv.open_cmd_ms,
+            "file_loaded_ms": mpv.file_loaded_ms,
+            "first_audio_ms": mpv.first_audio_ms,
+            "first_video_ms": mpv.first_video_ms,
         })
     }
+}
+
+fn apply_hwdec_mode(mpv: &MpvHandle) {
+    if !mpv.has_hw_gpu || mpv.gpu_mode == "cpu" {
+        mpv_set_str(mpv, "hwdec", "no");
+        return;
+    }
+    let copy = mpv.shaders_active;
+    let hwdec = match mpv.gpu_mode.as_str() {
+        "nvdec" | "nvidia" => {
+            if copy {
+                "nvdec-copy,d3d11va-copy,auto-safe"
+            } else {
+                "nvdec,d3d11va,auto-safe"
+            }
+        }
+        "d3d11" | "amd" | "intel" | "nvidia_legacy" => {
+            if copy {
+                "d3d11va-copy,auto-safe"
+            } else {
+                "d3d11va,auto-safe"
+            }
+        }
+        "dxva2" => "dxva2-copy,auto-safe",
+        _ => {
+            if copy {
+                if cfg!(windows) {
+                    "d3d11va-copy,auto-safe"
+                } else {
+                    "auto-copy"
+                }
+            } else if cfg!(windows) {
+                "d3d11va,auto-safe"
+            } else {
+                "auto-safe"
+            }
+        }
+    };
+    mpv_set_str(mpv, "hwdec", hwdec);
+}
+
+/// Live profiles actually change cache size, readahead and probe time. The previous
+/// implementation let `open()` overwrite probesize/analyzeduration, so the UI profile
+/// was mostly cosmetic for live streams.
+fn apply_buffer_options(mpv: &MpvHandle, profile: &str, is_live: bool) {
+    let (
+        cache_secs,
+        readahead,
+        probesize,
+        analyze,
+        pause_wait,
+        stream_buf,
+        max_bytes,
+        max_back,
+        hls_edge,
+    ) = if is_live {
+        match profile {
+            "instant" => (
+                "4", "1", "262144", "0.3", "0.2", "3MiB", "64MiB", "16MiB", "1",
+            ),
+            "stable" => (
+                "16", "4", "1048576", "1.5", "3.0", "8MiB", "256MiB", "48MiB", "3",
+            ),
+            _ => (
+                "8", "2", "524288", "0.6", "1.0", "4MiB", "128MiB", "32MiB", "2",
+            ),
+        }
+    } else {
+        let (probesize, analyze, pause_wait, stream_buf) = match profile {
+            "instant" => ("524288", "0.8", "0.5", "2MiB"),
+            "stable" => ("2097152", "2.5", "3.0", "8MiB"),
+            _ => ("1048576", "1.5", "1.0", "4MiB"),
+        };
+        (
+            "600", "600", probesize, analyze, pause_wait, stream_buf, "384MiB", "96MiB", "3",
+        )
+    };
+
+    mpv_set_str(mpv, "cache-secs", cache_secs);
+    mpv_set_str(mpv, "demuxer-readahead-secs", readahead);
+    mpv_set_str(mpv, "demuxer-lavf-probesize", probesize);
+    mpv_set_str(mpv, "demuxer-lavf-analyzeduration", analyze);
+    mpv_set_str(mpv, "cache-pause-wait", pause_wait);
+    mpv_set_str(mpv, "stream-buffer-size", stream_buf);
+    mpv_set_str(mpv, "demuxer-max-bytes", max_bytes);
+    mpv_set_str(mpv, "demuxer-max-back-bytes", max_back);
+    // Start close to the live edge in the instant profile. Default is 3 segments,
+    // which can add seconds before the first decodable segment is reached.
+    mpv_set_str(mpv, "hls-live-edge", hls_edge);
 }
 
 fn apply_window_bounds(mpv: &MpvHandle) {
@@ -757,6 +998,7 @@ fn empty_status() -> PlayerStatus {
         playing: false,
         muted: false,
         buffering: false,
+        stalled: false,
         position: 0.0,
         duration: 0.0,
         buffer_secs: 0.0,
@@ -766,6 +1008,8 @@ fn empty_status() -> PlayerStatus {
         audio_tracks: vec![],
         sub_tracks: vec![],
         error: None,
+        playback_serial: 0,
+        first_frame_ms: None,
     }
 }
 

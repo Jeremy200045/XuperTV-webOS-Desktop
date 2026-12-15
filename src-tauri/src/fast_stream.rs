@@ -12,9 +12,16 @@ pub struct StartTelemetry {
     pub buffer_profile: String,
 }
 
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct LiveTelemetry {
+    pub resolve_ms: u64,
+    pub cache_hit: bool,
+}
+
 pub struct FastStreamEngine {
     vod_cache: RwLock<HashMap<String, (Instant, Vec<StreamServer>)>>,
     telemetry: RwLock<StartTelemetry>,
+    live_telemetry: RwLock<LiveTelemetry>,
 }
 
 impl FastStreamEngine {
@@ -27,6 +34,7 @@ impl FastStreamEngine {
                 server_count: 0,
                 buffer_profile: "instant".to_string(),
             }),
+            live_telemetry: RwLock::new(LiveTelemetry::default()),
         }
     }
 
@@ -58,6 +66,20 @@ impl FastStreamEngine {
             t.cache_hit = cache_hit;
             t.server_count = server_count;
         }
+    }
+
+    pub fn record_live_resolve(&self, resolve_ms: u64, cache_hit: bool) {
+        if let Ok(mut t) = self.live_telemetry.write() {
+            t.resolve_ms = resolve_ms;
+            t.cache_hit = cache_hit;
+        }
+    }
+
+    pub fn get_live_telemetry(&self) -> LiveTelemetry {
+        self.live_telemetry
+            .read()
+            .map(|t| t.clone())
+            .unwrap_or_default()
     }
 
     pub fn set_buffer_profile(&self, profile: &str) {

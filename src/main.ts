@@ -184,6 +184,7 @@ interface PlayerStatus {
   playing: boolean;
   muted: boolean;
   buffering: boolean;
+  stalled: boolean;
   position: number;
   duration: number;
   buffer_secs: number;
@@ -193,6 +194,8 @@ interface PlayerStatus {
   audio_tracks: TrackInfo[];
   sub_tracks: TrackInfo[];
   error?: string | null;
+  playback_serial: number;
+  first_frame_ms?: number | null;
 }
 
 interface ScalingOptions {
@@ -310,6 +313,9 @@ const state = {
   liveError: null as string | null,
   liveResolving: false,
   liveTuneToken: 0,
+  liveTuneStartedAt: 0,
+  liveZapMs: null as number | null,
+  livePlaybackSerial: 0,
   liveEpg: {} as Record<string, EpgNowNext>,
   liveEpgHits: [] as EpgSearchHit[],
   liveDualMode: false,
@@ -338,9 +344,11 @@ const state = {
   liveScanTotal: 0,
   liveScanAlive: 0,
   liveScanDead: 0,
-  liveRateNudged: false,
-  liveStallTicks: 0,
-  liveReloads: 0,
+  liveStallSince: 0,
+  liveLastProgressAt: 0,
+  liveLastPosition: 0,
+  liveRecoveryAttempts: 0,
+  liveLastRecoveryAt: 0,
   // Vesper v1.5 features
   customWallpaper: localStorage.getItem('supertv_wallpaper') || '',
   stremioAddons: JSON.parse(localStorage.getItem('supertv_stremio_addons') || '[]') as string[],
@@ -442,6 +450,7 @@ const SVG_ICONS: Record<string, string> = {
   bookmark_fill: '<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" fill="currentColor"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   tune: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  stats: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
   star_fill: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="currentColor"/>',
   plus_circle: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
@@ -778,7 +787,11 @@ function updateAutoNextOverlay() {
 function updateNerdStatsOverlay() {
   let box = document.getElementById('nerd-stats-box');
   if (!state.showNerdStats || (!state.playerOpen && state.section !== 'live')) {
-    if (box) box.remove();
+    // Remove every possible instance: stale overlays from a previous player must
+    // not survive a section change or a toggle.
+    document
+      .querySelectorAll('#nerd-stats-box, .nerd-stats-card')
+      .forEach((el) => el.remove());
     return;
   }
   if (!box) {
@@ -787,15 +800,32 @@ function updateNerdStatsOverlay() {
     box.className = 'nerd-stats-card';
     document.body.appendChild(box);
   }
+  document.querySelectorAll('.nerd-stats-card').forEach((el) => {
+    if (el !== box) el.remove();
+  });
   const s = state.nerdStats || {};
   const res = s.width && s.height ? `${s.width}×${s.height}` : '—';
   const fps = s.fps ? `${Number(s.fps).toFixed(1)} fps` : '—';
   const buf = s.cache_secs ? `+${Number(s.cache_secs).toFixed(1)}s (${((Number(s.cache_kb) || 0) / 1024).toFixed(1)} MB)` : '—';
-  const teleStr = s.cache_hit
+  const teleStr = s.is_live
+    ? s.live_cache_hit
+      ? '0 ms (Pre-resuelto ⚡)'
+      : s.live_resolve_ms != null
+      ? `${s.live_resolve_ms} ms`
+      : '—'
+    : s.cache_hit
     ? '0 ms (Pre-resuelto ⚡)'
     : s.resolve_ms != null
     ? `${s.resolve_ms} ms`
     : '—';
+  const firstFrame = s.first_frame_ms != null ? `${s.first_frame_ms} ms` : '—';
+  const zap = state.liveZapMs != null ? `${state.liveZapMs} ms` : '—';
+  const stages = [
+    `cmd ${s.open_cmd_ms != null ? `${s.open_cmd_ms} ms` : '—'}`,
+    `archivo ${s.file_loaded_ms != null ? `${s.file_loaded_ms} ms` : '—'}`,
+    `audio ${s.first_audio_ms != null ? `${s.first_audio_ms} ms` : '—'}`,
+    `video ${s.first_video_ms != null ? `${s.first_video_ms} ms` : '—'}`,
+  ].join(' · ');
   const profLabel = s.buffer_profile === 'instant' ? 'Instantáneo' : s.buffer_profile === 'stable' ? 'Estable' : 'Equilibrado';
   box.innerHTML = `
     <div style="font-weight:800;color:var(--accent);margin-bottom:6px;display:flex;justify-content:space-between;">
@@ -807,6 +837,9 @@ function updateNerdStatsOverlay() {
     <div><b>Audio:</b> ${esc(s.audio_codec || '—')}</div>
     <div><b>Buffer:</b> ${esc(buf)} · <b>Drops:</b> ${esc(String(s.dropped_frames ?? 0))}</div>
     <div><b>API / Inicio:</b> ${esc(teleStr)} · <b>Modo:</b> ${esc(profLabel)}</div>
+    <div><b>Primer frame:</b> ${esc(firstFrame)} · <b>Zapping:</b> ${esc(zap)} · <b>Aperturas:</b> ${esc(String(s.open_count ?? 0))}</div>
+    <div><b>Etapas:</b> ${esc(stages)}</div>
+    ${state.liveRecoveryAttempts > 0 ? `<div><b>Recuperación:</b> intento ${state.liveRecoveryAttempts}/4</div>` : ''}
     <div><b>GPU:</b> ${esc(s.gpu_name || state.detectedGpu?.name || 'Auto')}</div>
   `;
 }
@@ -896,13 +929,50 @@ function resetHideControlsTimer() {
   }, 4000);
 }
 
-function startStatusPolling() {
+function attemptLiveRecovery(ch: MediaItem) {
+  if (state.liveRecoveryAttempts >= 4) {
+    state.liveError = `No se pudo recuperar ${ch.title}. Probá de nuevo.`;
+    state.liveRecoveryAttempts = 0;
+    state.liveStallSince = 0;
+    invoke('mpv_stop').catch(() => {});
+    renderAll();
+    return;
+  }
+  state.liveRecoveryAttempts++;
+  state.liveLastRecoveryAt = performance.now();
+  state.liveStallSince = 0;
+  state.liveLastProgressAt = performance.now();
+  state.liveLastPosition = 0;
+  invoke('mpv_set_speed', { rate: 1.0 }).catch(() => {});
+  showToast(`Reconectando ${ch.title} (${state.liveRecoveryAttempts}/4)...`);
+  tuneLiveChannel(ch, undefined, true);
+}
+
+function startStatusPolling(intervalMs = 450) {
   if (statusTimer) clearInterval(statusTimer);
   statusTimer = window.setInterval(async () => {
     if (!state.playerOpen && !state.detailPreviewPlaying && state.section !== 'live') return;
     try {
       const st = await invoke<PlayerStatus>('mpv_status');
       state.playerStatus = st;
+      if (
+        state.section === 'live' &&
+        state.liveActiveChannel &&
+        state.liveTuneStartedAt > 0 &&
+        state.liveZapMs == null &&
+        state.livePlaybackSerial > 0 &&
+        st.playback_serial === state.livePlaybackSerial &&
+        st.active &&
+        st.first_frame_ms != null &&
+        st.position > 0.01
+      ) {
+        state.liveZapMs = Math.round(performance.now() - state.liveTuneStartedAt);
+        state.liveLastProgressAt = performance.now();
+        state.liveLastPosition = st.position;
+        state.liveStallSince = 0;
+        // The fast tune poll has done its job; return to the low-cost cadence.
+        if (intervalMs < 450) startStatusPolling(450);
+      }
       if (state.playerOpen) {
         updatePlayerHudLive(st);
         saveCurrentWatchProgress(false);
@@ -935,29 +1005,59 @@ function startStatusPolling() {
           })
           .catch(() => {});
       }
-      // VideoPlayer IPTV smartBuffer stall recovery for Live TV:
-      // If buffering/stalled, nudge playback rate to 0.9x so buffer refills cleanly;
-      // after ~18s still stalled (and not currently resolving), auto-reload once.
-      if (state.section === 'live' && state.liveActiveChannel && !state.liveError && !state.liveResolving) {
-        if (st.buffering && st.active && !st.paused) {
-          state.liveStallTicks++;
-          if (!state.liveRateNudged && state.liveStallTicks >= 4) {
-            state.liveRateNudged = true;
-            invoke('mpv_set_speed', { rate: 0.9 }).catch(() => {});
-          }
-          if (state.liveStallTicks >= 36 && state.liveReloads === 0) {
-            state.liveReloads = 1;
-            state.liveStallTicks = 0;
-            state.liveRateNudged = false;
-            invoke('mpv_set_speed', { rate: 1.0 }).catch(() => {});
-            tuneLiveChannel(state.liveActiveChannel);
+      // Live stability: detect real progress instead of counting poll ticks.
+      // A mid-stream stall reports `stalled` (paused-for-cache/core-idle) even
+      // when position is already far from zero, which the old `buffering` flag
+      // could not express.
+      const now = performance.now();
+      // Startup watchdog: a reconnect can finish resolving/opening yet never
+      // produce a frame. Without this, recovery would only run after a first
+      // frame and a bad retry would leave the channel loading forever.
+      if (
+        state.section === 'live' &&
+        state.liveActiveChannel &&
+        !state.liveError &&
+        !state.liveResolving &&
+        state.liveZapMs == null &&
+        state.livePlaybackSerial > 0 &&
+        st.playback_serial === state.livePlaybackSerial &&
+        st.active &&
+        st.first_frame_ms == null &&
+        now - state.liveTuneStartedAt > 12000 + Math.min(state.liveRecoveryAttempts, 3) * 4000
+      ) {
+        attemptLiveRecovery(state.liveActiveChannel);
+      }
+      if (
+        state.section === 'live' &&
+        state.liveActiveChannel &&
+        state.liveZapMs != null &&
+        !state.liveError &&
+        !state.liveResolving &&
+        st.active &&
+        !st.paused
+      ) {
+        const advanced = st.position > state.liveLastPosition + 0.05;
+        if (advanced) {
+          state.liveLastPosition = st.position;
+          state.liveLastProgressAt = now;
+          state.liveStallSince = 0;
+          if (state.liveRecoveryAttempts > 0 && now - state.liveLastRecoveryAt > 10000) {
+            state.liveRecoveryAttempts = 0;
           }
         } else {
-          state.liveStallTicks = 0;
-          if (state.liveRateNudged) {
-            state.liveRateNudged = false;
-            invoke('mpv_set_speed', { rate: 1.0 }).catch(() => {});
+          if (st.stalled && state.liveStallSince === 0) state.liveStallSince = now;
+          const bufferingFor = state.liveStallSince > 0 ? now - state.liveStallSince : 0;
+          const frozenFor = state.liveLastProgressAt > 0 ? now - state.liveLastProgressAt : 0;
+          const threshold = (st.stalled ? 4000 : 8000) + Math.min(state.liveRecoveryAttempts, 3) * 4000;
+          if ((st.stalled && bufferingFor >= threshold) || frozenFor >= threshold + 4000) {
+            attemptLiveRecovery(state.liveActiveChannel);
           }
+        }
+      } else {
+        state.liveStallSince = 0;
+        if (st.active) {
+          state.liveLastProgressAt = now;
+          state.liveLastPosition = st.position;
         }
       }
     } catch {}
@@ -974,7 +1074,7 @@ function startStatusPolling() {
         }
       } catch {}
     }
-  }, 450);
+  }, intervalMs);
 }
 
 /* ─────────────────────────── DETAIL SCREEN + LIVE PREVIEW ─────────────────────────── */
@@ -1175,31 +1275,60 @@ async function loadLiveCategory(catId: string) {
     state.liveGroups = groups;
     renderAll();
     refreshLiveEpg();
-    if (!state.liveActiveChannel && channels.length > 0) {
-      await tuneLiveChannel(channels[0]);
+    if (channels.length > 0) {
+      // Warm the first channel and the next two neighbors before the first zap.
+      const warm = invoke<StreamServer | null>('prefetch_live_channels', {
+        channels: channels.slice(0, 3),
+      }).catch(() => null);
+      if (!state.liveActiveChannel) {
+        await tuneLiveChannel(channels[0], warm);
+      }
     }
   } catch (e: any) {
     showToast(`Error cargando canales: ${e}`);
   }
 }
 
-async function tuneLiveChannel(ch: MediaItem) {
+async function tuneLiveChannel(
+  ch: MediaItem,
+  preResolved?: Promise<StreamServer | null> | StreamServer | null,
+  recovering = false,
+) {
   const token = ++state.liveTuneToken;
-  const isRetry = state.liveActiveChannel?.id === ch.id;
+  const previousChannel = state.liveActiveChannel;
+  const isRetry = previousChannel?.id === ch.id;
+  // A live->live zap can replace the file in place. Keeping the old frame on
+  // screen until mpv swaps avoids the black gap caused by stop + fixed delay.
+  const isLiveSwitch = state.section === 'live' && previousChannel != null && previousChannel.id !== ch.id;
+  state.liveTuneStartedAt = performance.now();
+  state.liveZapMs = null;
+  state.livePlaybackSerial = 0;
   state.liveActiveChannel = ch;
   state.liveError = null;
   state.liveResolving = true;
-  state.liveStallTicks = 0;
-  state.liveRateNudged = false;
+  state.liveStallSince = 0;
+  state.liveLastProgressAt = performance.now();
+  state.liveLastPosition = 0;
+  if (!recovering) {
+    state.liveRecoveryAttempts = 0;
+    state.liveLastRecoveryAt = 0;
+  }
   renderAll();
-  // Immediately stop previous channel so it never lingers behind loading/error
-  await invoke('mpv_stop').catch(() => {});
-  if (token !== state.liveTuneToken) return;
+  if (!isLiveSwitch) {
+    await invoke('mpv_stop').catch(() => {});
+    if (token !== state.liveTuneToken) return;
+  }
   try {
-    const srv = await invoke<StreamServer>('resolve_live_channel', {
-      channel: ch,
-      isRetry,
-    });
+    const srv = preResolved
+      ? (await preResolved) ||
+        (await invoke<StreamServer>('resolve_live_channel', {
+          channel: ch,
+          isRetry,
+        }))
+      : await invoke<StreamServer>('resolve_live_channel', {
+          channel: ch,
+          isRetry,
+        });
     if (token !== state.liveTuneToken) return;
     state.liveResolving = false;
     renderAll();
@@ -1222,31 +1351,31 @@ async function tuneLiveChannel(ch: MediaItem) {
       ].filter(Boolean);
       invoke('prefetch_live_channels', { channels: neighbors }).catch(() => {});
     }
-    setTimeout(async () => {
-      if (token !== state.liveTuneToken || state.section !== 'live') return;
-      const hole = document.getElementById('live-video-hole');
-      const r = getPhysicalRect(state.pipMode ? null : hole);
-      await invoke('mpv_open', {
-        url: srv.stream_url,
-        userAgent: srv.http_headers['User-Agent'] || null,
-        referer: srv.http_headers['Referer'] || null,
-        isLive: true,
-        muted: false,
-        x: r.x,
-        y: r.y,
-        w: r.w,
-        h: r.h,
-      }).catch((err: any) => {
-        if (token === state.liveTuneToken) {
-          state.liveError = `${err}`;
-          renderAll();
-        }
-      });
-      startStatusPolling();
-    }, 50);
+    if (token !== state.liveTuneToken || state.section !== 'live') return;
+    const hole = document.getElementById('live-video-hole');
+    const r = getPhysicalRect(state.pipMode ? null : hole);
+    const serial = await invoke<number>('mpv_open', {
+      url: srv.stream_url,
+      userAgent: srv.http_headers['User-Agent'] || null,
+      referer: srv.http_headers['Referer'] || null,
+      isLive: true,
+      muted: false,
+      x: r.x,
+      y: r.y,
+      w: r.w,
+      h: r.h,
+    });
+    if (token !== state.liveTuneToken) return;
+    state.livePlaybackSerial = serial;
+    // Faster status sampling only while zapping; the first frame restores 450 ms.
+    startStatusPolling(80);
+    window.setTimeout(() => {
+      if (state.liveTuneToken === token && state.liveZapMs == null) startStatusPolling(450);
+    }, 15000);
   } catch (e: any) {
     if (token !== state.liveTuneToken) return;
     await invoke('mpv_stop').catch(() => {});
+    state.livePlaybackSerial = 0;
     state.liveResolving = false;
     state.liveError = `${e}`;
     renderAll();
@@ -2074,6 +2203,7 @@ function renderLiveTvStage(stage: HTMLElement) {
           <button class="live-tool-btn ${state.liveShowCats ? 'active' : ''}" id="lt-cats" title="Categorías y grupos">${ico('tune', 16)}</button>
           <button class="live-tool-btn ${state.liveScanning ? 'active' : ''}" id="lt-scan" title="${state.liveScanning ? 'Detener escaneo' : 'Verificar qué canales funcionan'}">${ico('shield', 16)}</button>
           <button class="live-tool-btn ${state.liveHideDead ? 'active' : ''}" id="lt-hidedead" title="${state.liveHideDead ? 'Ocultando caídos (toca para mostrar todos)' : 'Mostrando todos (toca para ocultar caídos)'}">${ico('eye', 16)}</button>
+          <button class="live-tool-btn ${state.showNerdStats ? 'active' : ''}" id="lt-stats" title="Estadísticas técnicas: primer frame, zapping, resolución y caché (I)">${ico('stats', 16)}</button>
         </div>
 
         ${
@@ -2343,6 +2473,11 @@ function renderLiveTvStage(stage: HTMLElement) {
   document.getElementById('lt-hidedead')?.addEventListener('click', () => {
     state.liveHideDead = !state.liveHideDead;
     showToast(state.liveHideDead ? 'Ocultando canales caídos' : 'Mostrando todos los canales');
+    renderAll();
+  });
+  document.getElementById('lt-stats')?.addEventListener('click', () => {
+    state.showNerdStats = !state.showNerdStats;
+    updateNerdStatsOverlay();
     renderAll();
   });
   document.getElementById('lt-quick-hide')?.addEventListener('click', () => {
@@ -4493,6 +4628,15 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       state.modal = null;
       renderModal();
+    }
+    return;
+  }
+  if (!state.playerOpen && state.section === 'live' && e.key.toLowerCase() === 'i') {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+      state.showNerdStats = !state.showNerdStats;
+      updateNerdStatsOverlay();
+      renderAll();
     }
     return;
   }
