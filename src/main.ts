@@ -1,14 +1,22 @@
 import './styles.css';
+import { IS_TAURI, webInvoke, webListen, webCachedImg, mountWebToolbar } from './web-bridge';
 
-// Tauri v2 global invoke & event listener (withGlobalTauri: true)
-const invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> =
-  (window as any).__TAURI__.core.invoke;
-const tauriListen: (event: string, cb: (ev: { payload: any }) => void) => Promise<() => void> =
-  (window as any).__TAURI__.event.listen;
+// Tauri v2 global invoke & event listener (falls back to Web Adapter on GitHub Pages / browser)
+const invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> = IS_TAURI
+  ? (window as any).__TAURI__.core.invoke
+  : webInvoke;
+const tauriListen: (event: string, cb: (ev: { payload: any }) => void) => Promise<() => void> = IS_TAURI
+  ? (window as any).__TAURI__.event.listen
+  : webListen;
+
+if (!IS_TAURI) {
+  window.addEventListener('DOMContentLoaded', () => mountWebToolbar());
+}
 
 function cachedImg(url?: string | null): string {
   const u = (url || '').trim();
   if (!u) return '';
+  if (!IS_TAURI) return webCachedImg(u);
   if (u.startsWith('http://') || u.startsWith('https://')) {
     return `http://supertvimg.localhost/?u=${encodeURIComponent(u)}`;
   }
