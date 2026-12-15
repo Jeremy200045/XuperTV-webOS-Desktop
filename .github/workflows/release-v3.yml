@@ -105,12 +105,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi
       - name: Build Tauri Android APK
         run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export NDK_HOME="$(ls -d $ANDROID_HOME/ndk/* 2>/dev/null | tail -n 1)"
+          echo "ANDROID_HOME=$ANDROID_HOME NDK_HOME=$NDK_HOME"
           npm ci
           npx tauri android init --ci || true
           npx tauri android build --apk
