@@ -84,12 +84,14 @@ jobs:
           mkdir -p out/tizen out/webos
           cp -r dist/* out/tizen/
           cp platforms/tizen/config.xml out/tizen/
+          cp platforms/tizen/*.png out/tizen/ || true
           cp platforms/smarttv-bridge.js out/tizen/
           sed -i 's|</body>|<script src="./smarttv-bridge.js"></script></body>|' out/tizen/index.html
           (cd out/tizen && zip -r ../../SuperTV-v3-Samsung-Tizen.wgt .)
 
           cp -r dist/* out/webos/
           cp platforms/webos/appinfo.json out/webos/
+          cp platforms/webos/*.png out/webos/ || true
           cp platforms/smarttv-bridge.js out/webos/
           sed -i 's|</body>|<script src="./smarttv-bridge.js"></script></body>|' out/webos/index.html
           (cd out/webos && zip -r ../../SuperTV-v3-LG-webOS.zip .)
