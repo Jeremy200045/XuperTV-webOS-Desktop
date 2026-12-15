@@ -1,5 +1,6 @@
 package com.supertv.mobile
 
+import android.content.Intent
 import android.net.Uri
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -22,13 +23,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem as ExoMediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.PlayerView
+
+private fun alternateStreamUrl(url: String, isLive: Boolean): String? {
+    val lower = url.lowercase()
+    return when {
+        isLive && lower.endsWith(".m3u8") -> url.dropLast(5) + ".ts"
+        isLive && lower.endsWith(".ts") -> url.dropLast(3) + ".m3u8"
+        !isLive && lower.endsWith(".mkv") -> url.dropLast(4) + ".mp4"
+        !isLive && lower.endsWith(".mp4") -> url.dropLast(4) + ".mkv"
+        !isLive && lower.endsWith(".avi") -> url.dropLast(4) + ".mp4"
+        else -> null
+    }
+}
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -42,14 +59,25 @@ fun SuperTvVideoPlayer(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    var currentUrl by remember(streamUrl) { mutableStateOf(streamUrl) }
+    var triedFallback by remember(streamUrl) { mutableStateOf(false) }
     var errorMsg by remember(streamUrl) { mutableStateOf<String?>(null) }
     var isBuffering by remember(streamUrl) { mutableStateOf(true) }
 
     val exoPlayer = remember(context) {
         val dataSourceFactory = OkHttpDataSource.Factory(Repository.httpClient)
             .setUserAgent(Repository.VLC_UA)
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setTsExtractorFlags(
+                DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                    DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+            )
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory))
             .build()
     }
 
@@ -61,8 +89,16 @@ fun SuperTvVideoPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                errorMsg = "Error de reproducción: ${error.errorCodeName}"
-                isBuffering = false
+                val alt = if (!triedFallback) alternateStreamUrl(currentUrl, isLive) else null
+                if (alt != null) {
+                    triedFallback = true
+                    currentUrl = alt
+                    errorMsg = null
+                    isBuffering = true
+                } else {
+                    errorMsg = "Error de reproducción: ${error.errorCodeName}"
+                    isBuffering = false
+                }
             }
         }
         exoPlayer.addListener(listener)
@@ -72,12 +108,15 @@ fun SuperTvVideoPlayer(
         }
     }
 
-    LaunchedEffect(streamUrl) {
-        if (streamUrl.isNotBlank()) {
+    LaunchedEffect(currentUrl) {
+        if (currentUrl.isNotBlank()) {
             errorMsg = null
             isBuffering = true
-            val mediaItem = ExoMediaItem.fromUri(Uri.parse(streamUrl))
-            exoPlayer.setMediaItem(mediaItem)
+            val builder = ExoMediaItem.Builder().setUri(Uri.parse(currentUrl))
+            val lower = currentUrl.lowercase()
+            if (lower.endsWith(".m3u8")) builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            else if (lower.endsWith(".mpd")) builder.setMimeType(MimeTypes.APPLICATION_MPD)
+            exoPlayer.setMediaItem(builder.build())
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
         }
@@ -153,21 +192,38 @@ fun SuperTvVideoPlayer(
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .background(Color(0xDD111827), RoundedCornerShape(14.dp))
-                    .padding(16.dp),
+                    .background(Color(0xEE111827), RoundedCornerShape(16.dp))
+                    .padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(err, color = Color(0xFFFCA5A5), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Button(
-                    onClick = {
-                        errorMsg = null
-                        exoPlayer.prepare()
-                        exoPlayer.playWhenReady = true
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
-                ) {
-                    Text("Reintentar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            triedFallback = false
+                            currentUrl = streamUrl
+                            errorMsg = null
+                            exoPlayer.prepare()
+                            exoPlayer.playWhenReady = true
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
+                    ) {
+                        Text("Reintentar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(Uri.parse(streamUrl), "video/*")
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Abrir con reproductor"))
+                            }
+                        }
+                    ) {
+                        Text("Abrir en VLC", color = Color(0xFF5EEAD4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
