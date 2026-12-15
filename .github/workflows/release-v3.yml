@@ -122,11 +122,13 @@ jobs:
           cp -r dist/* out/tizen/
           cp platforms/tizen/config.xml out/tizen/
           cp platforms/smarttv-bridge.js out/tizen/
+          sed -i 's|</body>|<script src="./smarttv-bridge.js"></script></body>|' out/tizen/index.html
           (cd out/tizen && zip -r ../../SuperTV-v3-Samsung-Tizen.wgt .)
 
           cp -r dist/* out/webos/
           cp platforms/webos/appinfo.json out/webos/
           cp platforms/smarttv-bridge.js out/webos/
+          sed -i 's|</body>|<script src="./smarttv-bridge.js"></script></body>|' out/webos/index.html
           (cd out/webos && zip -r ../../SuperTV-v3-LG-webOS.zip .)
       - name: Upload Smart TV Artifacts to GitHub Actions
         uses: actions/upload-artifact@v4

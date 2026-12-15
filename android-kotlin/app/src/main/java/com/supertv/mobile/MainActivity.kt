@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -24,10 +25,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +83,41 @@ class MainActivity : ComponentActivity() {
 private fun isTelevisionDevice(context: Context): Boolean {
     val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
     return uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+}
+
+/**
+ * Universal TV Remote / Google TV / Bluetooth Remote / Gamepad focus & Enter/OK handler.
+ */
+private fun Modifier.tvRemoteClickable(
+    shape: Shape = RoundedCornerShape(14.dp),
+    onClick: () -> Unit,
+): Modifier = composed {
+    var focused by remember { mutableStateOf(false) }
+    this
+        .clip(shape)
+        .border(
+            width = if (focused) 2.5.dp else 0.dp,
+            color = if (focused) AccentTeal else Color.Transparent,
+            shape = shape,
+        )
+        .onFocusChanged { focused = it.isFocused }
+        .onKeyEvent { ev ->
+            if (ev.type == KeyEventType.KeyUp && (
+                    ev.key == Key.Enter ||
+                    ev.key == Key.NumPadEnter ||
+                    ev.key == Key.DirectionCenter ||
+                    ev.key == Key.Spacebar ||
+                    ev.key == Key.ButtonA
+                )
+            ) {
+                onClick()
+                true
+            } else {
+                false
+            }
+        }
+        .clickable(onClick = onClick)
+        .focusable()
 }
 
 private fun sectionIcon(s: NavSection): ImageVector = when (s) {
@@ -206,10 +250,8 @@ fun SuperTvApp(onSetLandscape: (Boolean) -> Unit) {
                         Column(
                             modifier = Modifier
                                 .width(66.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (active) AccentTeal.copy(alpha = 0.2f) else Color.Transparent)
-                                .clickable { section = nav }
-                                .focusable()
+                                .background(if (active) AccentTeal.copy(alpha = 0.2f) else Color.Transparent, RoundedCornerShape(14.dp))
+                                .tvRemoteClickable(RoundedCornerShape(14.dp)) { section = nav }
                                 .padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -647,9 +689,7 @@ private fun PosterCard(item: MediaItem, isTv: Boolean, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .width(if (isTv) 136.dp else 112.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .focusable(),
+            .tvRemoteClickable(RoundedCornerShape(14.dp), onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Box(
@@ -865,10 +905,8 @@ private fun TvLiveSplitScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isCurrent) AccentTeal.copy(alpha = 0.22f) else CardGlass)
-                            .clickable { onSelectChannel(ch) }
-                            .focusable()
+                            .background(if (isCurrent) AccentTeal.copy(alpha = 0.22f) else CardGlass, RoundedCornerShape(12.dp))
+                            .tvRemoteClickable(RoundedCornerShape(12.dp)) { onSelectChannel(ch) }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
