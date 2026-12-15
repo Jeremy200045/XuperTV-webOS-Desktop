@@ -112,10 +112,14 @@ jobs:
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           export NDK_HOME="$(ls -d $ANDROID_HOME/ndk/* 2>/dev/null | tail -n 1)"
-          echo "ANDROID_HOME=$ANDROID_HOME NDK_HOME=$NDK_HOME"
+          export TOOLCHAIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android24-clang"
+          export PATH="$TOOLCHAIN:$PATH"
           npm ci
           npx tauri android init --ci || true
-          npx tauri android build --apk
+          npx tauri android build --apk --target aarch64
       - name: Upload Android APK to GitHub Actions
         uses: actions/upload-artifact@v4
         with:
