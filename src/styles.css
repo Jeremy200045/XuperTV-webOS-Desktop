@@ -2515,3 +2515,121 @@ body.pip-mode .live-video-frame {
   font-weight: 700;
   line-height: 1.3;
 }
+
+/* ───────── MOBILE / PHONE RESPONSIVE LAYOUT (ANDROID & WEB MOBILE) ───────── */
+@media (max-width: 768px) {
+  .topbar,
+  .header-bar {
+    padding: calc(env(safe-area-inset-top, 14px) + 10px) 12px 10px 12px !important;
+    gap: 8px !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+  }
+  .topbar::-webkit-scrollbar,
+  .header-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .brand-date,
+  .topbar-date,
+  .brand-sub {
+    display: none !important;
+  }
+  .brand-title,
+  .topbar-title {
+    font-size: 15px !important;
+    white-space: nowrap !important;
+  }
+  .topbar-actions,
+  .header-right {
+    gap: 6px !important;
+    flex-shrink: 0 !important;
+  }
+  .topbar-actions button,
+  .header-right button,
+  .pill-btn {
+    padding: 6px 10px !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
+  }
+
+  .hero-section,
+  .hero-wrap {
+    padding: 16px 14px 12px 14px !important;
+    min-height: 360px !important;
+  }
+  .hero-title {
+    font-size: 28px !important;
+    line-height: 1.12 !important;
+  }
+  .hero-desc,
+  .hero-overview {
+    font-size: 13px !important;
+    max-width: 100% !important;
+  }
+  .hero-actions {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .hero-actions button {
+    padding: 10px 16px !important;
+    font-size: 13px !important;
+  }
+
+  /* Bottom Dock: touch-scrollable, compact, never clipped */
+  .dock-wrap,
+  .bottom-dock {
+    left: 8px !important;
+    right: 8px !important;
+    transform: none !important;
+    max-width: calc(100vw - 16px) !important;
+    width: auto !important;
+    bottom: calc(env(safe-area-inset-bottom, 8px) + 6px) !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    justify-content: flex-start !important;
+    padding: 6px 8px !important;
+    gap: 4px !important;
+    scrollbar-width: none !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+  .dock-wrap::-webkit-scrollbar,
+  .bottom-dock::-webkit-scrollbar {
+    display: none;
+  }
+  .dock-item,
+  .dock-btn {
+    flex: 0 0 auto !important;
+    padding: 6px 10px !important;
+    font-size: 11px !important;
+    min-width: 56px !important;
+  }
+
+  /* Live TV: stack video on top (16:9), channel list below */
+  .live-shell {
+    flex-direction: column !important;
+    height: auto !important;
+    min-height: calc(100vh - 130px) !important;
+    padding: 8px 10px 96px 10px !important;
+    gap: 10px !important;
+  }
+  .live-video-frame {
+    width: 100% !important;
+    min-height: 220px !important;
+    aspect-ratio: 16 / 9 !important;
+    flex: 0 0 auto !important;
+  }
+  .live-sidebar,
+  .live-panel {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+    max-height: 50vh !important;
+  }
+  .detail-layout,
+  .detail-grid {
+    flex-direction: column !important;
+    padding: 12px !important;
+  }
+}
