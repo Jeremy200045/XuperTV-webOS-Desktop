@@ -8,6 +8,7 @@ on:
     paths:
       - 'android-kotlin/**'
       - 'platforms/**'
+      - '.github/workflows/release-mobile-tv.yml'
   workflow_dispatch:
 
 permissions:
@@ -119,6 +120,7 @@ jobs:
             release-mobile-tv/SuperTV-v3.0.0-Android-TV-Universal.apk \
             release-mobile-tv/SuperTV-v3-Samsung-Tizen.wgt \
             release-mobile-tv/SuperTV-v3-LG-webOS.zip \
+            -R ${{ github.repository }} \
             --clobber
-          gh release delete-asset v3.0.0 app-universal-release-unsigned.apk --yes || true
-          gh release delete-asset v3.0.0 supertv-tauri.exe --yes || true
+          gh release delete-asset v3.0.0 app-universal-release-unsigned.apk -R ${{ github.repository }} --yes || true
+          gh release delete-asset v3.0.0 supertv-tauri.exe -R ${{ github.repository }} --yes || true
