@@ -155,8 +155,17 @@ impl MpvController {
 
             let wid_str = video_hwnd.to_string();
             set_opt("wid", &wid_str);
-            set_opt("vo", "gpu");
+            // Shinchiro 2026 libmpv-2.dll (libplacebo gpu-next + D3D11 hardware decode & HDR tone-mapping)
+            set_opt("vo", "gpu-next");
+            #[cfg(windows)]
+            {
+                set_opt("gpu-api", "d3d11");
+                set_opt("gpu-context", "d3d11");
+                set_opt("d3d11-flip", "yes");
+            }
             set_opt("hwdec", "auto-safe");
+            set_opt("tone-mapping", "bt.2446a");
+            set_opt("dither-depth", "auto");
             set_opt("vd-lavc-fast", "yes");
             set_opt("video-sync", "audio");
             set_opt("deinterlace", "auto");
