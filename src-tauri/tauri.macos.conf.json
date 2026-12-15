@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": [
+      "libmpv.2.dylib",
+      "shaders/*"
+    ]
+  }
+}

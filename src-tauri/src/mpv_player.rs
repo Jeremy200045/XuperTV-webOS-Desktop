@@ -814,21 +814,64 @@ fn parse_tracks(mpv: &MpvHandle) -> (Vec<TrackInfo>, Vec<TrackInfo>) {
 }
 
 fn find_libmpv_dll(resource_dir: Option<&PathBuf>) -> Option<PathBuf> {
-    let mut candidates = Vec::new();
+    #[cfg(target_os = "windows")]
+    let lib_names: &[&str] = &["libmpv-2.dll", "mpv-2.dll"];
+    #[cfg(target_os = "macos")]
+    let lib_names: &[&str] = &["libmpv.2.dylib", "libmpv.dylib"];
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    let lib_names: &[&str] = &["libmpv.so.2", "libmpv.so.1", "libmpv.so"];
+
+    let mut search_dirs: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("libmpv-2.dll"));
-            candidates.push(dir.join("resources").join("libmpv-2.dll"));
+            search_dirs.push(dir.to_path_buf());
+            search_dirs.push(dir.join("resources"));
+            #[cfg(target_os = "macos")]
+            {
+                if let Some(contents) = dir.parent() {
+                    search_dirs.push(contents.join("Resources"));
+                    search_dirs.push(contents.join("Frameworks"));
+                }
+            }
+            #[cfg(target_os = "linux")]
+            {
+                if let Some(prefix) = dir.parent() {
+                    search_dirs.push(prefix.join("lib"));
+                    search_dirs.push(prefix.join("lib").join("supertv-tauri"));
+                }
+            }
         }
     }
     if let Some(res) = resource_dir {
-        candidates.push(res.join("libmpv-2.dll"));
+        search_dirs.push(res.clone());
     }
     if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("libmpv-2.dll"));
-        candidates.push(cwd.join("src-tauri").join("libmpv-2.dll"));
+        search_dirs.push(cwd.clone());
+        search_dirs.push(cwd.join("src-tauri"));
     }
-    candidates.into_iter().find(|p| p.exists())
+
+    #[cfg(target_os = "macos")]
+    {
+        search_dirs.push(PathBuf::from("/opt/homebrew/lib"));
+        search_dirs.push(PathBuf::from("/usr/local/lib"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        search_dirs.push(PathBuf::from("/usr/lib/x86_64-linux-gnu"));
+        search_dirs.push(PathBuf::from("/usr/lib/aarch64-linux-gnu"));
+        search_dirs.push(PathBuf::from("/usr/lib64"));
+        search_dirs.push(PathBuf::from("/usr/lib"));
+    }
+
+    for dir in search_dirs {
+        for name in lib_names {
+            let p = dir.join(name);
+            if p.exists() {
+                return Some(p);
+            }
+        }
+    }
+    None
 }
 
 fn find_shader_dir(resource_dir: Option<&PathBuf>) -> PathBuf {

@@ -53,6 +53,14 @@ jobs:
           Remove-Item -Force mpv-dev.7z
           if (-not (Test-Path "src-tauri/libmpv-2.dll")) { throw "libmpv-2.dll extraction failed" }
           Get-Item "src-tauri/libmpv-2.dll" | Select-Object Name, Length
+      - name: Install macOS libmpv for self-contained DMG bundle
+        if: matrix.platform == 'macos-latest'
+        run: |
+          brew install mpv
+          MPV_LIB="$(brew --prefix mpv)/lib/libmpv.2.dylib"
+          if [ ! -f "$MPV_LIB" ]; then MPV_LIB="$(brew --prefix mpv)/lib/libmpv.dylib"; fi
+          cp -L "$MPV_LIB" src-tauri/libmpv.2.dylib
+          ls -lh src-tauri/libmpv.2.dylib
       - name: Install frontend dependencies
         run: npm ci
       - name: Build Tauri app & installer
@@ -61,6 +69,18 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           args: ${{ matrix.args }}
+      - name: Package self-contained Windows Portable ZIP (with libmpv-2.dll + shaders)
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "portable-win" | Out-Null
+          Copy-Item "src-tauri/target/release/supertv-tauri.exe" "portable-win/SuperTV.exe"
+          Copy-Item "src-tauri/libmpv-2.dll" "portable-win/libmpv-2.dll"
+          if (Test-Path "src-tauri/shaders") {
+            Copy-Item -Recurse "src-tauri/shaders" "portable-win/shaders"
+          }
+          Compress-Archive -Path "portable-win/*" -DestinationPath "SuperTV-Windows-x64-Portable.zip" -Force
+          Get-Item "SuperTV-Windows-x64-Portable.zip" | Select-Object Name, Length
       - name: Upload Desktop Artifacts to GitHub Actions
         uses: actions/upload-artifact@v4
         with:
@@ -71,7 +91,7 @@ jobs:
             src-tauri/target/release/bundle/dmg/*.dmg
             src-tauri/target/release/bundle/appimage/*.AppImage
             src-tauri/target/release/bundle/deb/*.deb
-            src-tauri/target/release/supertv-tauri.exe
+            SuperTV-Windows-x64-Portable.zip
           if-no-files-found: ignore
 
   smart-tv:
