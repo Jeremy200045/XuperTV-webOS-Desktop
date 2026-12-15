@@ -1,15 +1,24 @@
+#[cfg(not(target_os = "android"))]
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter};
+#[cfg(not(target_os = "android"))]
+use tauri::Emitter;
+use tauri::AppHandle;
 
 pub struct SmtcController {
+    #[cfg(not(target_os = "android"))]
     inner: Mutex<Option<MediaControls>>,
+    #[cfg(target_os = "android")]
+    _dummy: Mutex<()>,
 }
 
 impl SmtcController {
     pub fn new() -> Self {
         Self {
+            #[cfg(not(target_os = "android"))]
             inner: Mutex::new(None),
+            #[cfg(target_os = "android")]
+            _dummy: Mutex::new(()),
         }
     }
 
@@ -48,6 +57,7 @@ impl SmtcController {
     #[cfg(not(windows))]
     pub fn attach(&self, _app: AppHandle, _hwnd: isize) {}
 
+    #[cfg(not(target_os = "android"))]
     pub fn set_now_playing(&self, title: &str, subtitle: &str, cover_url: Option<&str>, playing: bool) {
         if let Ok(mut guard) = self.inner.lock() {
             if let Some(controls) = guard.as_mut() {
@@ -67,6 +77,10 @@ impl SmtcController {
         }
     }
 
+    #[cfg(target_os = "android")]
+    pub fn set_now_playing(&self, _title: &str, _subtitle: &str, _cover_url: Option<&str>, _playing: bool) {}
+
+    #[cfg(not(target_os = "android"))]
     pub fn set_stopped(&self) {
         if let Ok(mut guard) = self.inner.lock() {
             if let Some(controls) = guard.as_mut() {
@@ -74,4 +88,7 @@ impl SmtcController {
             }
         }
     }
+
+    #[cfg(target_os = "android")]
+    pub fn set_stopped(&self) {}
 }

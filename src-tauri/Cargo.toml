@@ -26,6 +26,8 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 quick-xml = "0.36"
 flate2 = "1.0"
 chrono = "0.4"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 souvlaki = "0.7"
 
 [target.'cfg(windows)'.dependencies]
