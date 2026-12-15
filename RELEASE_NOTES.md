@@ -14,7 +14,7 @@ Nueva generación de **Super TV**, reescrita desde cero en **Rust + Tauri v2** c
 | **macOS (Apple Silicon)** | **`Super.TV_3.0.0_aarch64.dmg`** | Incluye `libmpv.2.dylib` y shaders integrados. |
 | **Linux (Ubuntu / Debian)** | **`Super.TV_3.0.0_amd64.deb`** | Instala automáticamente la dependencia `libmpv2` / `libmpv1`. |
 | **Linux (Universal)** | **`Super.TV_3.0.0_amd64.AppImage`** | Ejecutar directamente (`chmod +x`). Requiere `libmpv` en el sistema. |
-| **Android / Android TV / Google TV** | **`SuperTV-v3.0.0-Android-TV-Universal.apk`** | ⭐ Firmada (v1/v2/v3) y alineada (`zipalign`), compatible con celulares (ARM64) y Google TV / Android TV (ARMv7 + Leanback). |
+| **Android / Android TV / Google TV** | **`SuperTV-v3.0.0-Android-TV-Universal.apk`** | ⭐ **App nativa en Kotlin + Jetpack Compose + Media3 ExoPlayer**, firmada (v1/v2/v3) y alineada, compatible desde **Android 6.0 a 15** (celulares + Google TV / Android TV Leanback). |
 | **Samsung Smart TV (Tizen)** | **`SuperTV-v3-Samsung-Tizen.wgt`** | Paquete Tizen Web App. |
 | **LG Smart TV (webOS)** | **`SuperTV-v3-LG-webOS.zip`** | Paquete webOS listo para empaquetar/instalar. |
 

@@ -137,22 +137,20 @@ jobs:
             SuperTV-v3-LG-webOS.zip
 
   android:
-    name: Android & Android TV (.apk)
+    name: Android & Google TV (Kotlin + ExoPlayer .apk)
     continue-on-error: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
-      - name: Build, Align & Sign Universal Android / Google TV APK (ARM64 + ARMv7)
+          gradle-version: '8.9'
+      - name: Build, Align & Sign Native Kotlin Android / Google TV APK
+        working-directory: android-kotlin
         env:
           STARLATINO_BASE: ${{ secrets.STARLATINO_BASE }}
           STARLATINO_USER: ${{ secrets.STARLATINO_USER }}
@@ -162,47 +160,17 @@ jobs:
           ANDROIDLATINO_URL: ${{ secrets.ANDROIDLATINO_URL }}
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          export NDK_HOME="$(ls -d $ANDROID_HOME/ndk/* 2>/dev/null | tail -n 1)"
           export BUILD_TOOLS="$(ls -d $ANDROID_HOME/build-tools/* 2>/dev/null | sort -V | tail -n 1)"
-          export TOOLCHAIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android24-clang"
-          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android24-clang"
-          export CC_armv7_linux_androideabi="$TOOLCHAIN/armv7a-linux-androideabi24-clang"
-          export AR_armv7_linux_androideabi="$TOOLCHAIN/llvm-ar"
-          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLCHAIN/armv7a-linux-androideabi24-clang"
-          export PATH="$TOOLCHAIN:$BUILD_TOOLS:$PATH"
+          export PATH="$BUILD_TOOLS:$PATH"
 
-          npm ci
-          npx tauri android init --ci || true
+          gradle assembleRelease --no-daemon
 
-          # Patch AndroidManifest.xml for Google TV / Android TV (Leanback + touchscreen optional + cleartext HTTP)
-          MANIFEST="src-tauri/gen/android/app/src/main/AndroidManifest.xml"
-          python3 - "$MANIFEST" << 'PY'
-          import sys
-          p = sys.argv[1]
-          txt = open(p, 'r', encoding='utf-8').read()
-          if 'android.software.leanback' not in txt:
-              txt = txt.replace('<application', '<uses-feature android:name="android.software.leanback" android:required="false" />\n    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />\n    <application', 1)
-          if 'usesCleartextTraffic' not in txt:
-              txt = txt.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
-          if 'LEANBACK_LAUNCHER' not in txt:
-              txt = txt.replace('android.intent.category.LAUNCHER" />', 'android.intent.category.LAUNCHER" />\n                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />', 1)
-          open(p, 'w', encoding='utf-8').write(txt)
-          print("Patched AndroidManifest.xml for Android TV / Google TV")
-          PY
-
-          # Build universal APK (ARM64 + ARMv7 for 32-bit Google TV / Chromecast / Fire TV)
-          npx tauri android build --apk --target aarch64 armv7 || npx tauri android build --apk --target aarch64
-
-          UNSIGNED_APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)"
-          if [ -z "$UNSIGNED_APK" ]; then
-            echo "No APK found!"
-            exit 1
+          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -f "$UNSIGNED_APK" ]; then
+            UNSIGNED_APK="$(find app/build/outputs/apk -name '*.apk' | head -n 1)"
           fi
-          echo "Found APK: $UNSIGNED_APK"
+          echo "Found Kotlin APK: $UNSIGNED_APK"
 
-          # Generate release signing key (v1+v2+v3) and zipalign + apksigner
           keytool -genkeypair -v -keystore supertv-release.jks -storetype PKCS12 \
             -alias supertv -keyalg RSA -keysize 2048 -validity 10000 \
             -storepass supertv2026 -keypass supertv2026 \
@@ -217,11 +185,11 @@ jobs:
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
-            --out SuperTV-v3.0.0-Android-TV-Universal.apk \
+            --out ../SuperTV-v3.0.0-Android-TV-Universal.apk \
             aligned.apk
-          "$BUILD_TOOLS/apksigner" verify --verbose SuperTV-v3.0.0-Android-TV-Universal.apk
-          ls -lh SuperTV-v3.0.0-Android-TV-Universal.apk
-      - name: Upload Signed Android APK to GitHub Actions
+          "$BUILD_TOOLS/apksigner" verify --verbose ../SuperTV-v3.0.0-Android-TV-Universal.apk
+          ls -lh ../SuperTV-v3.0.0-Android-TV-Universal.apk
+      - name: Upload Signed Kotlin APK to GitHub Actions
         uses: actions/upload-artifact@v4
         with:
           name: SuperTV-Android-TV-APK
