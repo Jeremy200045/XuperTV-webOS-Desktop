@@ -23,12 +23,19 @@ data class MediaItem(
     val year: String? = null,
     val group: String = "",
     val categoryId: String = "",
+    val countryCode: String = "INT",
     val streamUrl: String? = null,
     val xtreamSeriesId: String? = null,
     val tmdbId: Int? = null,
     val isAnime: Boolean = false,
     val isKids: Boolean = false,
     val isNovela: Boolean = false,
+)
+
+data class CountryBucket(
+    val code: String,
+    val name: String,
+    val count: Int,
 )
 
 data class LiveCategory(

@@ -2,10 +2,13 @@ package com.supertv.mobile
 
 import android.app.UiModeManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
@@ -135,18 +138,33 @@ private fun sectionIcon(s: NavSection): ImageVector = when (s) {
 fun SuperTvApp(onSetLandscape: (Boolean) -> Unit) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
-    val isTv = remember { isTelevisionDevice(context) } || config.screenWidthDp >= 840
+    val prefs = remember { context.getSharedPreferences("supertv_prefs", Context.MODE_PRIVATE) }
+    var uiModeOverride by remember { mutableStateOf(prefs.getString("ui_mode", "auto") ?: "auto") }
+    val autoIsTv = remember { isTelevisionDevice(context) } || config.screenWidthDp >= 840
+    val isTv = when (uiModeOverride) {
+        "tv" -> true
+        "phone" -> false
+        else -> autoIsTv
+    }
     val scope = rememberCoroutineScope()
 
     var catalog by remember { mutableStateOf(CatalogState(loading = true)) }
     var section by remember { mutableStateOf(NavSection.HOME) }
     var platformFilter by remember { mutableStateOf("Todo") }
     var searchOpen by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var myListIds by remember { mutableStateOf(setOf<String>()) }
 
+    // Settings state
+    var customM3uUrl by remember { mutableStateOf("") }
+    var customM3uName by remember { mutableStateOf("Mi Lista IPTV") }
+    var settingsMsg by remember { mutableStateOf<String?>(null) }
+
     // Live TV state
     var selectedLiveCat by remember { mutableStateOf("ALL") }
+    var selectedCountry by remember { mutableStateOf("ALL") }
+    var countryPickerOpen by remember { mutableStateOf(false) }
     var activeLiveChannel by remember { mutableStateOf<MediaItem?>(null) }
     var liveSearch by remember { mutableStateOf("") }
 
@@ -183,6 +201,28 @@ fun SuperTvApp(onSetLandscape: (Boolean) -> Unit) {
             }
         } else if (!item.streamUrl.isNullOrBlank()) {
             fullscreenPlay = Triple(item.streamUrl, item.title, false)
+        }
+    }
+
+    // Hardware Back button handler (TV remote Back / Phone Back never exits app from player or modals!)
+    BackHandler(
+        enabled = fullscreenPlay != null ||
+            countryPickerOpen ||
+            settingsOpen ||
+            searchOpen ||
+            selectedSeries != null ||
+            section != NavSection.HOME
+    ) {
+        when {
+            fullscreenPlay != null -> fullscreenPlay = null
+            countryPickerOpen -> countryPickerOpen = false
+            settingsOpen -> {
+                settingsOpen = false
+                settingsMsg = null
+            }
+            searchOpen -> searchOpen = false
+            selectedSeries != null -> selectedSeries = null
+            section != NavSection.HOME -> section = NavSection.HOME
         }
     }
 
@@ -274,6 +314,9 @@ fun SuperTvApp(onSetLandscape: (Boolean) -> Unit) {
                         IconButton(onClick = { searchOpen = true }) {
                             Icon(Icons.Default.Search, contentDescription = "Buscar", tint = Color.White)
                         }
+                        IconButton(onClick = { settingsOpen = true }) {
+                            Icon(Icons.Default.Settings, contentDescription = "Configuración", tint = Color.White)
+                        }
                     }
                 }
 
@@ -287,6 +330,9 @@ fun SuperTvApp(onSetLandscape: (Boolean) -> Unit) {
                             categories = catalog.liveCategories,
                             selectedCat = selectedLiveCat,
                             onSelectCat = { selectedLiveCat = it },
+                            selectedCountry = selectedCountry,
+                            onSelectCountry = { selectedCountry = it },
+                            onOpenCountryPicker = { countryPickerOpen = true },
                             activeChannel = activeLiveChannel,
                             onSelectChannel = { activeLiveChannel = it },
                             onFullscreen = { ch ->
@@ -349,6 +395,16 @@ fun SuperTvApp(onSetLandscape: (Boolean) -> Unit) {
                                     Text("Buscar", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                                 }
                             }
+                            Surface(
+                                color = CardGlass,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                                modifier = Modifier.size(34.dp).clickable { settingsOpen = true }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.Settings, contentDescription = "Configuración", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                            }
                         }
                     }
 
@@ -362,6 +418,9 @@ fun SuperTvApp(onSetLandscape: (Boolean) -> Unit) {
                                 categories = catalog.liveCategories,
                                 selectedCat = selectedLiveCat,
                                 onSelectCat = { selectedLiveCat = it },
+                                selectedCountry = selectedCountry,
+                                onSelectCountry = { selectedCountry = it },
+                                onOpenCountryPicker = { countryPickerOpen = true },
                                 liveSearch = liveSearch,
                                 onLiveSearchChange = { liveSearch = it },
                                 activeChannel = activeLiveChannel,
@@ -528,6 +587,219 @@ fun SuperTvApp(onSetLandscape: (Boolean) -> Unit) {
                 },
                 confirmButton = {
                     TextButton(onClick = { selectedSeries = null }) { Text("Cerrar", color = AccentTeal) }
+                },
+            )
+        }
+
+        // Country Filter Modal ("Filtrar por país" — 2-column grid with badges & counts)
+        if (countryPickerOpen) {
+            val countryBuckets = remember(catalog.live) {
+                catalog.live
+                    .groupingBy { it.countryCode }
+                    .eachCount()
+                    .entries
+                    .map { (code, cnt) -> CountryBucket(code, Repository.countryNames[code] ?: code, cnt) }
+                    .sortedByDescending { it.count }
+            }
+            AlertDialog(
+                onDismissRequest = { countryPickerOpen = false },
+                containerColor = CardGlass,
+                title = {
+                    Column {
+                        Text("Filtrar por país", color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                        Text("Todos · ${catalog.live.size} canales disponibles", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                    }
+                },
+                text = {
+                    LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            Surface(
+                                color = if (selectedCountry == "ALL") AccentTeal.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.06f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, if (selectedCountry == "ALL") AccentTeal else Color.White.copy(alpha = 0.1f)),
+                                modifier = Modifier.fillMaxWidth().tvRemoteClickable(RoundedCornerShape(14.dp)) {
+                                    selectedCountry = "ALL"
+                                    countryPickerOpen = false
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("🌍 Todos los países", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text("${catalog.live.size}", color = AccentTeal, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        items(countryBuckets.chunked(2)) { pair ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (b in pair) {
+                                    val active = selectedCountry == b.code
+                                    Surface(
+                                        color = if (active) AccentTeal.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.dp, if (active) AccentTeal else Color.White.copy(alpha = 0.1f)),
+                                        modifier = Modifier.weight(1f).tvRemoteClickable(RoundedCornerShape(14.dp)) {
+                                            selectedCountry = b.code
+                                            selectedLiveCat = "ALL"
+                                            countryPickerOpen = false
+                                        }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Surface(color = Color(0xFF1E293B), shape = RoundedCornerShape(6.dp)) {
+                                                Text(b.code, color = AccentTeal, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                            }
+                                            Text(b.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                            Text("${b.count}", color = Color(0xFFA78BFA), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { countryPickerOpen = false }) { Text("Cerrar", color = AccentTeal) }
+                },
+            )
+        }
+
+        // Complete Settings Modal (⚙️ Configuración)
+        if (settingsOpen) {
+            AlertDialog(
+                onDismissRequest = { settingsOpen = false; settingsMsg = null },
+                containerColor = CardGlass,
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Settings, contentDescription = null, tint = AccentTeal)
+                        Text("Configuración · Super TV v3", color = Color.White, fontWeight = FontWeight.Black, fontSize = 16.sp)
+                    }
+                },
+                text = {
+                    LazyColumn(modifier = Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Stats summary
+                        item {
+                            Surface(color = Color.White.copy(alpha = 0.06f), shape = RoundedCornerShape(12.dp)) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Motor: Kotlin Nativo + Google Media3 ExoPlayer", color = AccentTeal, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text("Películas: ${catalog.movies.size} · Series: ${catalog.series.size} · TV en vivo: ${catalog.live.size}", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        // Interface mode selector
+                        item {
+                            Text("Modo de pantalla (Celular / Smart TV)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("auto" to "Auto", "phone" to "Celular", "tv" to "Smart TV").forEach { (key, lbl) ->
+                                    FilterChip(
+                                        selected = uiModeOverride == key,
+                                        onClick = {
+                                            uiModeOverride = key
+                                            prefs.edit().putString("ui_mode", key).apply()
+                                        },
+                                        label = { Text(lbl, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                        }
+                        // Quick Actions: Reload & Check Updates
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        settingsMsg = "Recargando catálogo..."
+                                        scope.launch {
+                                            catalog = CatalogState(loading = true)
+                                            catalog = Repository.loadCatalog()
+                                            settingsMsg = "Catálogo actualizado (${catalog.movies.size + catalog.series.size} títulos, ${catalog.live.size} canales)"
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = AccentTeal, contentColor = Color(0xFF081214)),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Recargar", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        settingsMsg = "Buscando actualizaciones..."
+                                        scope.launch {
+                                            val rel = Repository.checkLatestRelease()
+                                            if (rel != null) {
+                                                settingsMsg = "Última versión en GitHub: ${rel.first}"
+                                                runCatching {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rel.second)))
+                                                }
+                                            } else {
+                                                settingsMsg = "No se pudo consultar GitHub Releases."
+                                            }
+                                        }
+                                    },
+                                    border = BorderStroke(1.dp, AccentTeal),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Actualizar", color = AccentTeal, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        // Add custom M3U list
+                        item {
+                            Text("Agregar lista M3U propia", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = customM3uName,
+                                onValueChange = { customM3uName = it },
+                                placeholder = { Text("Nombre de la lista", fontSize = 12.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = customM3uUrl,
+                                onValueChange = { customM3uUrl = it },
+                                placeholder = { Text("https://.../lista.m3u", fontSize = 12.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Button(
+                                onClick = {
+                                    if (customM3uUrl.isBlank()) return@Button
+                                    settingsMsg = "Importando lista M3U..."
+                                    scope.launch {
+                                        val added = Repository.loadCustomM3u(customM3uUrl, customM3uName)
+                                        if (added.isNotEmpty()) {
+                                            catalog = catalog.copy(
+                                                live = catalog.live + added,
+                                                liveCategories = catalog.liveCategories + LiveCategory("custom_m3u", customM3uName.ifBlank { "M3U" }, added.size)
+                                            )
+                                            settingsMsg = "✓ Agregados ${added.size} canales de $customM3uName"
+                                            customM3uUrl = ""
+                                        } else {
+                                            settingsMsg = "No se encontraron canales válidos en ese enlace."
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Importar lista M3U", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                        settingsMsg?.let { m ->
+                            item {
+                                Text(m, color = AccentGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { settingsOpen = false; settingsMsg = null }) { Text("Cerrar", color = AccentTeal) }
                 },
             )
         }
@@ -732,18 +1004,26 @@ private fun MobileLiveScreen(
     categories: List<LiveCategory>,
     selectedCat: String,
     onSelectCat: (String) -> Unit,
+    selectedCountry: String,
+    onSelectCountry: (String) -> Unit,
+    onOpenCountryPicker: () -> Unit,
     liveSearch: String,
     onLiveSearchChange: (String) -> Unit,
     activeChannel: MediaItem?,
     onSelectChannel: (MediaItem) -> Unit,
     onFullscreen: (MediaItem) -> Unit,
 ) {
-    val visible = remember(channels, selectedCat, liveSearch) {
+    val visible = remember(channels, selectedCat, selectedCountry, liveSearch) {
         channels.filter { ch ->
+            val countryOk = selectedCountry == "ALL" || ch.countryCode == selectedCountry
             val catOk = selectedCat == "ALL" || ch.categoryId == selectedCat
             val qOk = liveSearch.isBlank() || ch.title.contains(liveSearch, ignoreCase = true)
-            catOk && qOk
+            countryOk && catOk && qOk
         }
+    }
+    val quickCountries = remember(channels) {
+        channels.groupingBy { it.countryCode }.eachCount()
+            .entries.sortedByDescending { it.value }.map { it.key }.take(7)
     }
 
     Column(
@@ -772,6 +1052,37 @@ private fun MobileLiveScreen(
             }
         }
 
+        // Country Filter Quick Bar (País ▾ | ALL | AR | CO | MX | CL | ES | US)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            item {
+                FilterChip(
+                    selected = selectedCountry != "ALL",
+                    onClick = onOpenCountryPicker,
+                    label = {
+                        Text(
+                            if (selectedCountry == "ALL") "País ▾" else "🌍 $selectedCountry ▾",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                )
+            }
+            item {
+                FilterChip(
+                    selected = selectedCountry == "ALL",
+                    onClick = { onSelectCountry("ALL") },
+                    label = { Text("ALL", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                )
+            }
+            items(quickCountries) { code ->
+                FilterChip(
+                    selected = selectedCountry == code,
+                    onClick = { onSelectCountry(code); onSelectCat("ALL") },
+                    label = { Text(code, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                )
+            }
+        }
+
         // Quick channel search
         OutlinedTextField(
             value = liveSearch,
@@ -787,13 +1098,13 @@ private fun MobileLiveScreen(
                 FilterChip(
                     selected = selectedCat == "ALL",
                     onClick = { onSelectCat("ALL") },
-                    label = { Text("Todos (${channels.size})", fontSize = 11.sp) }
+                    label = { Text("Todos (${visible.size})", fontSize = 11.sp) }
                 )
             }
             items(categories, key = { it.id }) { cat ->
                 FilterChip(
                     selected = selectedCat == cat.id,
-                    onClick = { onSelectCat(cat.id) },
+                    onClick = { onSelectCat(cat.id); onSelectCountry("ALL") },
                     label = { Text("${cat.name} (${cat.count})", fontSize = 11.sp) }
                 )
             }
@@ -832,7 +1143,7 @@ private fun MobileLiveScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(ch.group, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, maxLines = 1)
+                        Text("${ch.countryCode} · ${ch.group}", color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, maxLines = 1)
                     }
                 }
             }
@@ -846,12 +1157,19 @@ private fun TvLiveSplitScreen(
     categories: List<LiveCategory>,
     selectedCat: String,
     onSelectCat: (String) -> Unit,
+    selectedCountry: String,
+    onSelectCountry: (String) -> Unit,
+    onOpenCountryPicker: () -> Unit,
     activeChannel: MediaItem?,
     onSelectChannel: (MediaItem) -> Unit,
     onFullscreen: (MediaItem) -> Unit,
 ) {
-    val visible = remember(channels, selectedCat) {
-        if (selectedCat == "ALL") channels else channels.filter { it.categoryId == selectedCat }
+    val visible = remember(channels, selectedCat, selectedCountry) {
+        channels.filter { ch ->
+            val countryOk = selectedCountry == "ALL" || ch.countryCode == selectedCountry
+            val catOk = selectedCat == "ALL" || ch.categoryId == selectedCat
+            countryOk && catOk
+        }
     }
 
     Row(
@@ -878,7 +1196,7 @@ private fun TvLiveSplitScreen(
             }
         }
 
-        // Right 35% Categories + D-Pad Channel List
+        // Right 35% Country Filter + Categories + D-Pad Channel List
         Column(
             modifier = Modifier.weight(0.35f).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -886,15 +1204,22 @@ private fun TvLiveSplitScreen(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 item {
                     FilterChip(
-                        selected = selectedCat == "ALL",
-                        onClick = { onSelectCat("ALL") },
+                        selected = selectedCountry != "ALL",
+                        onClick = onOpenCountryPicker,
+                        label = { Text(if (selectedCountry == "ALL") "🌍 País ▾" else "🌍 $selectedCountry ▾", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = selectedCat == "ALL" && selectedCountry == "ALL",
+                        onClick = { onSelectCat("ALL"); onSelectCountry("ALL") },
                         label = { Text("Todos", fontSize = 11.sp) }
                     )
                 }
                 items(categories, key = { it.id }) { cat ->
                     FilterChip(
                         selected = selectedCat == cat.id,
-                        onClick = { onSelectCat(cat.id) },
+                        onClick = { onSelectCat(cat.id); onSelectCountry("ALL") },
                         label = { Text(cat.name, fontSize = 11.sp) }
                     )
                 }

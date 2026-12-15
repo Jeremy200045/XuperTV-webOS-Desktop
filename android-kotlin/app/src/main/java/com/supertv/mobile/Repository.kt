@@ -49,6 +49,108 @@ object Repository {
     )
     private val yearRegex = Regex("\\b(19\\d{2}|20\\d{2})\\b")
 
+    val countryNames: Map<String, String> = mapOf(
+        "AR" to "Argentina",
+        "CO" to "Colombia",
+        "MX" to "México",
+        "CL" to "Chile",
+        "PE" to "Perú",
+        "ES" to "España",
+        "US" to "Estados Unidos",
+        "EC" to "Ecuador",
+        "VE" to "Venezuela",
+        "UY" to "Uruguay",
+        "PY" to "Paraguay",
+        "BO" to "Bolivia",
+        "DO" to "Rep. Dominicana",
+        "CR" to "Costa Rica",
+        "HN" to "Honduras",
+        "PA" to "Panamá",
+        "GT" to "Guatemala",
+        "SV" to "El Salvador",
+        "NI" to "Nicaragua",
+        "PR" to "Puerto Rico",
+        "BR" to "Brasil",
+        "DE" to "Alemania",
+        "INT" to "Internacional",
+    )
+
+    fun detectCountryCode(title: String, group: String): String {
+        val t = title.trim().uppercase()
+        val g = group.trim().uppercase()
+        val prefix = Regex("^([A-Z]{2})\\s*[|:\\-]").find(t)?.groupValues?.getOrNull(1)
+        if (prefix != null && countryNames.containsKey(prefix)) return prefix
+        val combined = "$g $t"
+        return when {
+            combined.contains("ARGENTIN") || combined.contains(" AR ") -> "AR"
+            combined.contains("COLOMBI") || combined.contains(" CO ") -> "CO"
+            combined.contains("MEXIC") || combined.contains("MÉXIC") || combined.contains(" MX ") -> "MX"
+            combined.contains("CHILE") || combined.contains(" CL ") -> "CL"
+            combined.contains("PERU") || combined.contains("PERÚ") || combined.contains(" PE ") -> "PE"
+            combined.contains("ESPAÑ") || combined.contains("ESPAN") || combined.contains(" ES ") -> "ES"
+            combined.contains("USA") || combined.contains("ESTADOS UNIDOS") || combined.contains(" US ") -> "US"
+            combined.contains("ECUADOR") || combined.contains(" EC ") -> "EC"
+            combined.contains("VENEZUEL") || combined.contains(" VE ") -> "VE"
+            combined.contains("URUGUAY") || combined.contains(" UY ") -> "UY"
+            combined.contains("PARAGUAY") || combined.contains(" PY ") -> "PY"
+            combined.contains("BOLIVIA") || combined.contains(" BO ") -> "BO"
+            combined.contains("DOMINICAN") || combined.contains("REP. DOM") || combined.contains(" DO ") -> "DO"
+            combined.contains("COSTA RICA") || combined.contains(" CR ") -> "CR"
+            combined.contains("HONDURAS") || combined.contains(" HN ") -> "HN"
+            combined.contains("PANAM") -> "PA"
+            combined.contains("GUATEMAL") -> "GT"
+            combined.contains("SALVADOR") -> "SV"
+            combined.contains("NICARAGU") -> "NI"
+            combined.contains("PUERTO RICO") -> "PR"
+            combined.contains("BRASIL") || combined.contains("BRAZIL") -> "BR"
+            combined.contains("ALEMANIA") || combined.contains("GERMAN") -> "DE"
+            else -> "INT"
+        }
+    }
+
+    suspend fun loadCustomM3u(url: String, label: String): List<MediaItem> = withContext(Dispatchers.IO) {
+        val raw = fetchString(url.trim()) ?: return@withContext emptyList()
+        val list = mutableListOf<MediaItem>()
+        var curTitle: String? = null
+        var curLogo: String? = null
+        var curGroup = label.ifBlank { "Lista M3U" }
+        for (line in raw.lineSequence()) {
+            val t = line.trim()
+            if (t.startsWith("#EXTINF")) {
+                curLogo = Regex("tvg-logo=\"([^\"]+)\"").find(t)?.groupValues?.getOrNull(1)
+                curGroup = Regex("group-title=\"([^\"]+)\"").find(t)?.groupValues?.getOrNull(1) ?: label.ifBlank { "Lista M3U" }
+                curTitle = t.substringAfterLast(',', "").trim().ifBlank { "Canal" }
+            } else if (t.startsWith("http") && curTitle != null) {
+                list.add(
+                    MediaItem(
+                        id = "custom_m3u_${list.size}_${curTitle.hashCode()}",
+                        title = curTitle,
+                        kind = "live",
+                        sourceName = label.ifBlank { "M3U" },
+                        posterUrl = curLogo,
+                        group = curGroup,
+                        categoryId = "custom_m3u",
+                        countryCode = detectCountryCode(curTitle, curGroup),
+                        streamUrl = t,
+                    )
+                )
+                curTitle = null
+            }
+        }
+        list
+    }
+
+    suspend fun checkLatestRelease(): Pair<String, String>? = withContext(Dispatchers.IO) {
+        val raw = fetchString("https://api.github.com/repos/Jeremy200045/XuperTV-webOS-Desktop/releases/latest")
+            ?: return@withContext null
+        runCatching {
+            val o = JsonParser.parseString(raw).asJsonObject
+            val tag = o.get("tag_name")?.asString ?: return@runCatching null
+            val url = o.get("html_url")?.asString ?: "https://github.com/Jeremy200045/XuperTV-webOS-Desktop/releases/latest"
+            tag to url
+        }.getOrNull()
+    }
+
     suspend fun loadCatalog(): CatalogState = withContext(Dispatchers.IO) {
         coroutineScope {
             val slDeferred = async { loadStarLatino() }
@@ -201,6 +303,7 @@ object Repository {
                             backdropUrl = icon,
                             group = group,
                             categoryId = catId,
+                            countryCode = detectCountryCode(title, group),
                             streamUrl = "$base/live/$user/$pass/$sid.m3u8",
                         )
                     )
@@ -270,6 +373,7 @@ object Repository {
                         posterUrl = curLogo,
                         group = curGroup,
                         categoryId = "androidlatino",
+                        countryCode = detectCountryCode(curTitle, curGroup),
                         streamUrl = t,
                     )
                 )
