@@ -1,0 +1,208 @@
+name: Super TV v3 — Linux & macOS Self-Contained Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - v3-tauri-rust
+      - main
+    paths:
+      - '.github/workflows/release-unix.yml'
+      - 'src-tauri/src/mpv_player.rs'
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    name: macOS Apple Silicon (.dmg)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install macOS libmpv & dylibbundler
+        run: |
+          brew install mpv dylibbundler
+          MPV_LIB="$(brew --prefix mpv)/lib/libmpv.2.dylib"
+          if [ ! -f "$MPV_LIB" ]; then MPV_LIB="$(brew --prefix mpv)/lib/libmpv.dylib"; fi
+          cp -L "$MPV_LIB" src-tauri/libmpv.2.dylib
+          ls -lh src-tauri/libmpv.2.dylib
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Build Tauri macOS .app (with sealed GitHub Secrets)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STARLATINO_BASE: ${{ secrets.STARLATINO_BASE }}
+          STARLATINO_USER: ${{ secrets.STARLATINO_USER }}
+          STARLATINO_PASS: ${{ secrets.STARLATINO_PASS }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          LAMOVIE_BASE: ${{ secrets.LAMOVIE_BASE }}
+          ANDROIDLATINO_URL: ${{ secrets.ANDROIDLATINO_URL }}
+        with:
+          args: '--bundles app'
+      - name: Bundle self-contained libmpv + deps inside .app and package .dmg
+        run: |
+          set -euo pipefail
+          APP_PATH="src-tauri/target/release/bundle/macos/Super TV.app"
+          mkdir -p "$APP_PATH/Contents/Frameworks"
+          MPV_LIB="$(brew --prefix mpv)/lib/libmpv.2.dylib"
+          if [ ! -f "$MPV_LIB" ]; then MPV_LIB="$(brew --prefix mpv)/lib/libmpv.dylib"; fi
+          cp -L "$MPV_LIB" "$APP_PATH/Contents/Frameworks/libmpv.2.dylib"
+          chmod 755 "$APP_PATH/Contents/Frameworks/libmpv.2.dylib"
+          rm -f "$APP_PATH/Contents/Resources/libmpv.2.dylib"
+
+          dylibbundler -of -cd -b \
+            -x "$APP_PATH/Contents/Frameworks/libmpv.2.dylib" \
+            -d "$APP_PATH/Contents/Frameworks/" \
+            -p "@loader_path/"
+          install_name_tool -id "@loader_path/libmpv.2.dylib" "$APP_PATH/Contents/Frameworks/libmpv.2.dylib"
+
+          if otool -L "$APP_PATH/Contents/Frameworks/"*.dylib | grep -E '/opt/homebrew|/usr/local'; then
+            echo "ERROR: Unrelocated Homebrew dylib reference found!"
+            exit 1
+          fi
+
+          codesign --force --deep --sign - "$APP_PATH"
+
+          rm -rf dmg-stage Super.TV_3.0.0_aarch64.dmg
+          mkdir -p dmg-stage
+          cp -R "$APP_PATH" dmg-stage/
+          ln -s /Applications dmg-stage/Applications
+          hdiutil create -volname "Super TV" -srcfolder dmg-stage -ov -format UDZO "Super.TV_3.0.0_aarch64.dmg"
+          ls -lh Super.TV_3.0.0_aarch64.dmg
+      - name: Upload updated macOS DMG to v3.0.0 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload v3.0.0 "Super.TV_3.0.0_aarch64.dmg" -R ${{ github.repository }} --clobber
+
+  linux:
+    name: Linux x64 (Self-Contained .AppImage + .deb)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux Tauri & libmpv dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libmpv-dev file
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Build Tauri Linux .AppImage & .deb (with sealed GitHub Secrets)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STARLATINO_BASE: ${{ secrets.STARLATINO_BASE }}
+          STARLATINO_USER: ${{ secrets.STARLATINO_USER }}
+          STARLATINO_PASS: ${{ secrets.STARLATINO_PASS }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          LAMOVIE_BASE: ${{ secrets.LAMOVIE_BASE }}
+          ANDROIDLATINO_URL: ${{ secrets.ANDROIDLATINO_URL }}
+      - name: Bundle libmpv + transitive deps inside .AppImage
+        run: |
+          set -euo pipefail
+          APPIMAGE="$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -n 1)"
+          echo "Post-processing $APPIMAGE to bundle libmpv + deps..."
+          chmod +x "$APPIMAGE"
+          rm -rf squashfs-root
+          "$APPIMAGE" --appimage-extract
+
+          python3 - <<'PY'
+          import os, re, shutil, subprocess
+
+          dest = os.path.abspath("squashfs-root/usr/lib")
+          os.makedirs(dest, exist_ok=True)
+
+          out = subprocess.check_output(["ldconfig", "-p"], text=True)
+          mpv_paths = []
+          for line in out.splitlines():
+              if "libmpv.so." in line and "x86-64" in line:
+                  p = line.split("=>")[-1].strip()
+                  if os.path.exists(p):
+                      mpv_paths.append(p)
+          if not mpv_paths:
+              raise SystemExit("ERROR: libmpv.so.* not found via ldconfig")
+
+          EXCLUDE_PREFIXES = (
+              "linux-vdso", "ld-linux",
+              "libc.so", "libm.so", "libdl.so", "librt.so", "libpthread.so", "libresolv.so",
+              "libnsl.so", "libnss_", "libutil.so", "libcrypt.so", "libanl.so", "libmvec.so",
+              "libstdc++.so", "libgcc_s.so",
+              "libGL.so", "libGLX.so", "libGLdispatch.so", "libEGL.so", "libOpenGL.so",
+              "libvulkan.so", "libdrm.so", "libgbm.so", "libglapi.so",
+              "libX11", "libXext", "libXrender", "libXfixes", "libXdamage", "libXrandr",
+              "libXcursor", "libXinerama", "libXi", "libXcomposite", "libXxf86vm", "libxcb",
+              "libwayland", "libxkbcommon",
+              "libasound.so", "libpulse", "libpipewire", "libjack",
+              "libdbus-1.so", "libsystemd.so", "libudev.so", "libcap.so",
+              "libfontconfig.so", "libfreetype.so", "libexpat.so", "libz.so",
+              "libglib-2.0.so", "libgobject-2.0.so", "libgio-2.0.so", "libgmodule-2.0.so",
+              "libmount.so", "libblkid.so", "libselinux.so", "libpcre", "libffi.so",
+              "libgpg-error.so", "libgcrypt.so", "libharfbuzz.so", "libthai.so",
+              "libfribidi.so", "libgmp.so", "libcom_err.so", "libkeyutils.so",
+          )
+
+          def excluded(name: str) -> bool:
+              return any(name.startswith(p) for p in EXCLUDE_PREFIXES)
+
+          seen = set()
+          queue = list(mpv_paths)
+          copied = []
+
+          while queue:
+              lib = queue.pop(0)
+              real = os.path.realpath(lib)
+              soname = os.path.basename(lib)
+              if soname in seen:
+                  continue
+              seen.add(soname)
+              if not soname.startswith("libmpv.so") and excluded(soname):
+                  continue
+              target = os.path.join(dest, soname)
+              if not os.path.exists(target):
+                  shutil.copy2(real, target)
+                  os.chmod(target, 0o755)
+                  copied.append(target)
+              ldd_out = subprocess.check_output(["ldd", real], text=True, stderr=subprocess.DEVNULL)
+              for m in re.finditer(r"^\s*(\S+)\s+=>\s+(\S+)\s+\(", ldd_out, re.M):
+                  dep_name, dep_path = m.group(1), m.group(2)
+                  if dep_path != "not" and os.path.exists(dep_path) and dep_name not in seen:
+                      if not excluded(dep_name):
+                          queue.append(dep_path)
+                          dep_target = os.path.join(dest, dep_name)
+                          if not os.path.exists(dep_target):
+                              shutil.copy2(os.path.realpath(dep_path), dep_target)
+                              os.chmod(dep_target, 0o755)
+                              copied.append(dep_target)
+
+          for f in set(copied):
+              subprocess.run(["patchelf", "--set-rpath", "$ORIGIN", f], check=False)
+
+          print(f"Bundled {len(set(copied))} libraries for libmpv into {dest}")
+          PY
+
+          LD_LIBRARY_PATH="squashfs-root/usr/lib" ldd squashfs-root/usr/lib/libmpv.so.* | tee /tmp/mpv-ldd.txt
+          if grep -q "not found" /tmp/mpv-ldd.txt; then
+            echo "ERROR: Unresolved shared library for bundled libmpv!"
+            exit 1
+          fi
+
+          curl -fsSL -o appimagetool.AppImage https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool.AppImage
+          ARCH=x86_64 ./appimagetool.AppImage --appimage-extract-and-run squashfs-root "$APPIMAGE"
+          ls -lh "$APPIMAGE"
+      - name: Upload updated Linux AppImage & deb to v3.0.0 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APPIMAGE="$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -n 1)"
+          DEB="$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1)"
+          echo "Uploading $APPIMAGE and $DEB to v3.0.0..."
+          gh release upload v3.0.0 "$APPIMAGE" "$DEB" -R ${{ github.repository }} --clobber

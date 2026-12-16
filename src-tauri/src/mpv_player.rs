@@ -205,8 +205,20 @@ impl MpvController {
             return Ok(());
         }
 
-        let dll_path = find_libmpv_dll(resource_dir.as_ref())
-            .ok_or_else(|| "No se encontró libmpv-2.dll junto al ejecutable.".to_string())?;
+        let dll_path = find_libmpv_dll(resource_dir.as_ref()).ok_or_else(|| {
+            #[cfg(target_os = "windows")]
+            {
+                "No se encontró libmpv-2.dll junto al ejecutable.".to_string()
+            }
+            #[cfg(target_os = "macos")]
+            {
+                "No se encontró libmpv.2.dylib dentro de Super TV.app (Contents/Frameworks o Contents/Resources).".to_string()
+            }
+            #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+            {
+                "No se encontró libmpv.so.2 ni libmpv.so.1 en el paquete ni en el sistema.".to_string()
+            }
+        })?;
         let shader_dir = find_shader_dir(resource_dir.as_ref());
 
         #[cfg(windows)]
@@ -216,7 +228,7 @@ impl MpvController {
 
         unsafe {
             let lib = Library::new(&dll_path)
-                .map_err(|e| format!("Error cargando libmpv-2.dll ({:?}): {}", dll_path, e))?;
+                .map_err(|e| format!("Error cargando libmpv ({:?}): {}", dll_path, e))?;
 
             let mpv_create: Symbol<MpvCreateFn> =
                 lib.get(b"mpv_create\0").map_err(|e| e.to_string())?;
@@ -1123,6 +1135,14 @@ fn find_libmpv_dll(resource_dir: Option<&PathBuf>) -> Option<PathBuf> {
     let lib_names: &[&str] = &["libmpv.so.2", "libmpv.so.1", "libmpv.so"];
 
     let mut search_dirs: Vec<PathBuf> = Vec::new();
+    #[cfg(target_os = "linux")]
+    if let Some(appdir) = std::env::var_os("APPDIR") {
+        let appdir = PathBuf::from(appdir);
+        search_dirs.push(appdir.join("usr/lib"));
+        search_dirs.push(appdir.join("usr/lib/x86_64-linux-gnu"));
+        search_dirs.push(appdir.join("usr/lib/supertv-tauri"));
+    }
+
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             search_dirs.push(dir.to_path_buf());
@@ -1130,14 +1150,15 @@ fn find_libmpv_dll(resource_dir: Option<&PathBuf>) -> Option<PathBuf> {
             #[cfg(target_os = "macos")]
             {
                 if let Some(contents) = dir.parent() {
-                    search_dirs.push(contents.join("Resources"));
                     search_dirs.push(contents.join("Frameworks"));
+                    search_dirs.push(contents.join("Resources"));
                 }
             }
             #[cfg(target_os = "linux")]
             {
                 if let Some(prefix) = dir.parent() {
                     search_dirs.push(prefix.join("lib"));
+                    search_dirs.push(prefix.join("lib").join("x86_64-linux-gnu"));
                     search_dirs.push(prefix.join("lib").join("supertv-tauri"));
                 }
             }
@@ -1162,6 +1183,10 @@ fn find_libmpv_dll(resource_dir: Option<&PathBuf>) -> Option<PathBuf> {
         search_dirs.push(PathBuf::from("/usr/lib/aarch64-linux-gnu"));
         search_dirs.push(PathBuf::from("/usr/lib64"));
         search_dirs.push(PathBuf::from("/usr/lib"));
+        search_dirs.push(PathBuf::from("/var/usrlocal/lib64"));
+        search_dirs.push(PathBuf::from("/var/usrlocal/lib"));
+        search_dirs.push(PathBuf::from("/home/linuxbrew/.linuxbrew/lib"));
+        search_dirs.push(PathBuf::from("/usr/local/lib"));
     }
 
     for dir in search_dirs {
