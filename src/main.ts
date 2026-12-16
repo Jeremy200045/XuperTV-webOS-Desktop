@@ -17,12 +17,12 @@ if (!IS_TAURI) {
   }
 }
 
-function cachedImg(url?: string | null): string {
+function cachedImg(url?: string | null, maxW = 260): string {
   const u = (url || '').trim();
   if (!u) return '';
   if (!IS_TAURI) return webCachedImg(u);
   if (u.startsWith('http://') || u.startsWith('https://')) {
-    return `http://supertvimg.localhost/?u=${encodeURIComponent(u)}`;
+    return `http://supertvimg.localhost/?u=${encodeURIComponent(u)}&w=${maxW}`;
   }
   return u;
 }
@@ -929,7 +929,7 @@ function resetHideControlsTimer() {
   }, 4000);
 }
 
-function attemptLiveRecovery(ch: MediaItem) {
+function attemptLiveRecovery(ch: MediaItem, reason: string) {
   if (state.liveRecoveryAttempts >= 4) {
     state.liveError = `No se pudo recuperar ${ch.title}. Probá de nuevo.`;
     state.liveRecoveryAttempts = 0;
@@ -943,6 +943,7 @@ function attemptLiveRecovery(ch: MediaItem) {
   state.liveStallSince = 0;
   state.liveLastProgressAt = performance.now();
   state.liveLastPosition = 0;
+  console.debug(`[live] recovery ${state.liveRecoveryAttempts}/4 (${reason}) ${ch.title}`);
   invoke('mpv_set_speed', { rate: 1.0 }).catch(() => {});
   showToast(`Reconectando ${ch.title} (${state.liveRecoveryAttempts}/4)...`);
   tuneLiveChannel(ch, undefined, true);
@@ -1025,7 +1026,7 @@ function startStatusPolling(intervalMs = 450) {
         st.first_frame_ms == null &&
         now - state.liveTuneStartedAt > 12000 + Math.min(state.liveRecoveryAttempts, 3) * 4000
       ) {
-        attemptLiveRecovery(state.liveActiveChannel);
+        attemptLiveRecovery(state.liveActiveChannel, 'startup');
       }
       if (
         state.section === 'live' &&
@@ -1033,6 +1034,8 @@ function startStatusPolling(intervalMs = 450) {
         state.liveZapMs != null &&
         !state.liveError &&
         !state.liveResolving &&
+        state.livePlaybackSerial > 0 &&
+        st.playback_serial === state.livePlaybackSerial &&
         st.active &&
         !st.paused
       ) {
@@ -1045,12 +1048,14 @@ function startStatusPolling(intervalMs = 450) {
             state.liveRecoveryAttempts = 0;
           }
         } else {
-          if (st.stalled && state.liveStallSince === 0) state.liveStallSince = now;
+          if (st.stalled && state.liveStallSince === 0) {
+            state.liveStallSince = now;
+          }
           const bufferingFor = state.liveStallSince > 0 ? now - state.liveStallSince : 0;
           const frozenFor = state.liveLastProgressAt > 0 ? now - state.liveLastProgressAt : 0;
-          const threshold = (st.stalled ? 4000 : 8000) + Math.min(state.liveRecoveryAttempts, 3) * 4000;
-          if ((st.stalled && bufferingFor >= threshold) || frozenFor >= threshold + 4000) {
-            attemptLiveRecovery(state.liveActiveChannel);
+          const threshold = 3000 + Math.min(state.liveRecoveryAttempts, 3) * 3000;
+          if ((st.stalled && bufferingFor >= threshold) || frozenFor >= threshold + 3000) {
+            attemptLiveRecovery(state.liveActiveChannel, st.stalled ? 'stall' : 'frozen');
           }
         }
       } else {
@@ -1848,7 +1853,7 @@ function renderStage() {
     const heroLogo = state.heroLogos.get(heroItem.id) || '';
     html += `
       <section class="vesper-hero">
-        <div class="hero-bg" style="background-image:url('${esc(heroItem.backdrop_url || heroItem.poster_url || '')}')"></div>
+        <div class="hero-bg" style="background-image:url('${esc(cachedImg(heroItem.backdrop_url || heroItem.poster_url || '', 800))}')"></div>
         <div class="hero-scrim-h"></div>
         <div class="hero-scrim-v"></div>
         <div class="hero-content">
@@ -1857,7 +1862,7 @@ function renderStage() {
             <span class="hero-on-supertv">EN SUPER TV</span>
           </div>
           <div class="hero-eyebrow">${kind} · DESTACADO</div>
-          ${heroLogo ? `<img src="${esc(heroLogo)}" alt="${esc(heroItem.title)}" style="max-width:440px;max-height:112px;object-fit:contain;margin-bottom:12px;display:block;">` : `<h1 class="hero-title">${esc(heroItem.title)}</h1>`}
+          ${heroLogo ? `<img src="${esc(cachedImg(heroLogo, 440))}" alt="${esc(heroItem.title)}" decoding="async" style="max-width:440px;max-height:112px;object-fit:contain;margin-bottom:12px;display:block;">` : `<h1 class="hero-title">${esc(heroItem.title)}</h1>`}
           <div class="hero-meta">
             ${heroItem.year ? `<span>${esc(heroItem.year)}</span>` : ''}
             ${heroItem.rating ? `<span class="hero-rating"><span>★</span> ${esc(heroItem.rating)}</span>` : ''}
@@ -2054,7 +2059,7 @@ function renderRailHtml(title: string, items: MediaItem[]): string {
             (it) => `
           <div class="vesper-card" data-item-id="${esc(it.id)}">
             <div class="card-poster-box" data-p-title="${esc(it.title)}" data-p-year="${esc(it.year || '')}" data-p-kind="${esc(it.kind)}">
-              ${it.poster_url ? `<img class="poster-img-auto" src="${esc(cachedImg(it.poster_url))}" alt="${esc(it.title)}" loading="lazy">` : `<div class="poster-fallback-box">${ico('movie', 26)}<span>${esc(it.title)}</span></div>`}
+              ${it.poster_url ? `<img class="poster-img-auto" src="${esc(cachedImg(it.poster_url, 260))}" alt="${esc(it.title)}" loading="lazy" decoding="async">` : `<div class="poster-fallback-box">${ico('movie', 26)}<span>${esc(it.title)}</span></div>`}
               <span class="card-kind-pill ${it.kind === 'live' ? 'live' : ''}">${it.kind === 'series' ? 'SERIE' : it.kind === 'live' ? 'EN VIVO' : 'PELÍCULA'}</span>
               ${it.rating ? `<span class="card-rating-pill">★ ${esc(it.rating)}</span>` : ''}
             </div>
@@ -2680,7 +2685,7 @@ function renderDetailOverlay() {
 
   container.innerHTML = `
     <div class="detail-overlay">
-      <div class="detail-backdrop" style="background-image:url('${esc(backdrop)}')"></div>
+      <div class="detail-backdrop" style="background-image:url('${esc(cachedImg(backdrop, 800))}')"></div>
       <div class="detail-topbar" style="background:transparent;border-bottom:none;">
         <div style="display:flex;align-items:center;gap:10px;">
           <button class="vesper-circle-btn" id="det-back" title="Volver">${ico('back', 17)}</button>
@@ -2692,10 +2697,10 @@ function renderDetailOverlay() {
       <div class="detail-grid" style="padding-top:6px;">
         <div class="detail-left-sheet">
           <div class="detail-hero-row">
-            ${item.poster_url ? `<img class="detail-poster" src="${esc(item.poster_url)}" alt="${esc(item.title)}">` : ''}
+            ${item.poster_url ? `<img class="detail-poster" src="${esc(cachedImg(item.poster_url, 320))}" alt="${esc(item.title)}" decoding="async">` : ''}
             <div style="flex:1;min-width:0;">
               <div class="hero-eyebrow" style="margin-bottom:6px;">${esc((item.group || item.source_name).toUpperCase())} · DESTACADO</div>
-              ${meta?.logo_url ? `<img class="detail-logo-img" src="${esc(meta.logo_url)}" alt="${esc(item.title)}">` : `<h2 class="detail-title">${esc(item.title)}</h2>`}
+              ${meta?.logo_url ? `<img class="detail-logo-img" src="${esc(cachedImg(meta.logo_url, 400))}" alt="${esc(item.title)}" decoding="async">` : `<h2 class="detail-title">${esc(item.title)}</h2>`}
               <div class="detail-meta-row">
                 <span class="detail-chip-pill">${item.kind === 'series' ? 'SERIE' : 'PELÍCULA'}</span>
                 <span class="detail-chip-pill">${esc(year || '—')}</span>
@@ -2736,7 +2741,7 @@ function renderDetailOverlay() {
                       (ep) => `
                     <div class="episode-row" data-ep-id="${esc(ep.id)}">
                       <span style="width:24px;text-align:center;font-weight:800;font-size:12px;color:var(--muted);">${ep.episode}</span>
-                      ${ep.still_url ? `<img class="episode-thumb" src="${esc(ep.still_url)}" loading="lazy">` : ''}
+                      ${ep.still_url ? `<img class="episode-thumb" src="${esc(cachedImg(ep.still_url, 260))}" loading="lazy" decoding="async">` : ''}
                       <div style="flex:1;min-width:0;">
                         <div style="font-size:13.5px;font-weight:800;">${esc(ep.title)}</div>
                         ${ep.overview ? `<div style="font-size:11.5px;color:var(--muted);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${esc(ep.overview)}</div>` : ''}
@@ -2760,7 +2765,7 @@ function renderDetailOverlay() {
                     .map(
                       (p) => `
                     <div class="cast-card" data-person-id="${p.id}" style="cursor:pointer;" title="Ver biografía y filmografía de ${esc(p.name)}">
-                      ${p.profile_url ? `<img class="cast-avatar" src="${esc(p.profile_url)}" loading="lazy">` : `<div class="cast-avatar" style="display:flex;align-items:center;justify-content:center;">${ico('user', 20)}</div>`}
+                      ${p.profile_url ? `<img class="cast-avatar" src="${esc(cachedImg(p.profile_url, 160))}" loading="lazy" decoding="async">` : `<div class="cast-avatar" style="display:flex;align-items:center;justify-content:center;">${ico('user', 20)}</div>`}
                       <div class="cast-name">${esc(p.name)}</div>
                       <div class="cast-role">${esc(p.role)}</div>
                     </div>`
@@ -2782,7 +2787,7 @@ function renderDetailOverlay() {
                       (s) => `
                     <div class="vesper-card" style="width:120px;" data-sim-id="${esc(s.id)}">
                       <div class="card-poster-box" style="width:120px;height:176px;">
-                        ${s.poster_url ? `<img src="${esc(s.poster_url)}" loading="lazy">` : ''}
+                        ${s.poster_url ? `<img src="${esc(cachedImg(s.poster_url, 260))}" loading="lazy" decoding="async">` : ''}
                       </div>
                       <div class="card-title" style="font-size:11.5px;">${esc(s.title)}</div>
                     </div>`
@@ -3238,7 +3243,7 @@ function renderModal() {
 
     root.innerHTML = `
       <div class="search-fullscreen">
-        <div class="search-bg" style="background-image:url('${esc(bgUrl)}')"></div>
+        <div class="search-bg" style="background-image:url('${esc(cachedImg(bgUrl, 800))}')"></div>
         <aside class="search-left">
           <div>
             <button class="vesper-pill" id="m-close" style="height:36px;">${ico('back', 15)} Volver</button>
@@ -3274,7 +3279,7 @@ function renderModal() {
                 (it) => `
               <div class="search-card" data-search-id="${esc(it.id)}">
                 <div class="search-card-poster">
-                  ${it.poster_url ? `<img src="${esc(it.poster_url)}" loading="lazy">` : ''}
+                  ${it.poster_url ? `<img src="${esc(cachedImg(it.poster_url, 260))}" loading="lazy" decoding="async">` : ''}
                   <span class="card-kind-pill">${it.kind === 'series' ? 'SERIE' : 'PELÍCULA'}</span>
                   ${it.rating ? `<span class="card-rating-pill" style="color:#FACC15;border-color:rgba(250,204,21,0.45);">★ ${esc(it.rating)}</span>` : ''}
                 </div>
@@ -3689,7 +3694,7 @@ function renderModal() {
     body = `
       <div class="modal-card" style="width:min(940px,94vw);max-height:88vh;display:flex;flex-direction:column;">
         <div style="display:flex;gap:20px;align-items:flex-start;margin-bottom:20px;">
-          ${pd.profile_url ? `<img src="${esc(pd.profile_url)}" style="width:110px;height:146px;border-radius:16px;object-fit:cover;flex-shrink:0;border:1px solid var(--line);">` : ''}
+          ${pd.profile_url ? `<img src="${esc(cachedImg(pd.profile_url, 220))}" decoding="async" style="width:110px;height:146px;border-radius:16px;object-fit:cover;flex-shrink:0;border:1px solid var(--line);">` : ''}
           <div style="flex:1;min-width:0;">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;">
               <div>
@@ -3709,7 +3714,7 @@ function renderModal() {
               (c) => `
             <div class="vesper-card" style="width:100%;" data-person-credit="${esc(c.id)}">
               <div class="card-poster-box" style="width:100%;height:192px;">
-                ${c.poster_url ? `<img src="${esc(c.poster_url)}" loading="lazy">` : ''}
+                ${c.poster_url ? `<img src="${esc(cachedImg(c.poster_url, 260))}" loading="lazy" decoding="async">` : ''}
                 ${c.rating ? `<span class="card-rating-pill">★ ${esc(c.rating)}</span>` : ''}
               </div>
               <div class="card-title" style="font-size:12px;">${esc(c.title)}</div>
@@ -3938,7 +3943,7 @@ function renderModal() {
             .map(
               (it) => `
             <div class="vesper-card" style="width:100%;" data-wl-id="${esc(it.id)}">
-              <div class="card-poster-box" style="width:100%;height:195px;">${it.poster_url ? `<img src="${esc(it.poster_url)}">` : ''}</div>
+              <div class="card-poster-box" style="width:100%;height:195px;">${it.poster_url ? `<img src="${esc(cachedImg(it.poster_url, 260))}" loading="lazy" decoding="async">` : ''}</div>
               <div class="card-title">${esc(it.title)}</div>
             </div>`
             )

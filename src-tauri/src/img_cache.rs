@@ -6,9 +6,10 @@ use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use tokio::sync::Semaphore;
 
-const MAX_CACHE_BYTES: u64 = 220 * 1024 * 1024; // 220 MB cap
-const MAX_RAM_ENTRIES: usize = 180;
+const MAX_CACHE_BYTES: u64 = 120 * 1024 * 1024; // 120 MB cap (~6,000-8,000 compressed WebP posters)
+const MAX_RAM_ENTRIES: usize = 400;
 const FAILED_TTL_SECS: u64 = 600; // 10 min negative cache for dead poster URLs
 const EDGE_IMG_PROXY: &str = "https://supertv-v3-worker.supertv-jeremy.workers.dev/api/img";
 
@@ -16,6 +17,7 @@ static RAM_CACHE: Lazy<Mutex<HashMap<String, (Vec<u8>, &'static str)>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 static FAILED_CACHE: Lazy<Mutex<HashMap<String, Instant>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
+static COMPRESS_SEMAPHORE: Lazy<Semaphore> = Lazy::new(|| Semaphore::new(4));
 
 pub fn img_cache_dir() -> PathBuf {
     let base = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir);
@@ -24,10 +26,10 @@ pub fn img_cache_dir() -> PathBuf {
     dir
 }
 
-fn cache_key(url: &str) -> String {
+fn cache_key(url: &str, max_width: u32) -> String {
     let mut h = DefaultHasher::new();
     url.hash(&mut h);
-    format!("{:016x}", h.finish())
+    format!("{:016x}_w{}.webp", h.finish(), max_width)
 }
 
 fn guess_mime(url: &str, bytes: &[u8]) -> &'static str {
@@ -47,6 +49,30 @@ fn guess_mime(url: &str, bytes: &[u8]) -> &'static str {
         return "image/svg+xml";
     }
     "image/jpeg"
+}
+
+fn compress_to_webp(bytes: &[u8], orig_mime: &'static str, max_width: u32) -> Option<Vec<u8>> {
+    if orig_mime == "image/svg+xml" || orig_mime == "image/gif" {
+        return None;
+    }
+    if orig_mime == "image/webp" && bytes.len() <= 35 * 1024 {
+        return None;
+    }
+    let mut img = image::load_from_memory(bytes).ok()?;
+    let mut resized = false;
+    if max_width >= 120 && img.width() > max_width {
+        let target_h = ((img.height() as u64 * max_width as u64) / img.width().max(1) as u64).max(1) as u32;
+        img = img.resize(max_width, target_h, image::imageops::FilterType::Triangle);
+        resized = true;
+    }
+    let quality = if max_width <= 400 { 76.0 } else { 78.0 };
+    let encoder = webp::Encoder::from_image(&img).ok()?;
+    let webp_bytes = encoder.encode(quality).to_vec();
+    if !webp_bytes.is_empty() && (resized || webp_bytes.len() < bytes.len()) {
+        Some(webp_bytes)
+    } else {
+        None
+    }
 }
 
 fn ram_insert(key: String, bytes: Vec<u8>, mime: &'static str) {
@@ -78,11 +104,16 @@ async fn fetch_bytes(client: &Client, url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-pub async fn get_or_fetch_image(client: &Client, url: &str) -> Result<(Vec<u8>, &'static str), String> {
+pub async fn get_or_fetch_image(
+    client: &Client,
+    url: &str,
+    max_width: u32,
+) -> Result<(Vec<u8>, &'static str), String> {
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Err("URL inválida".to_string());
     }
-    let key = cache_key(url);
+    let max_width = if max_width == 0 { 260 } else { max_width.clamp(120, 1280) };
+    let key = cache_key(url, max_width);
 
     // 1. Instant RAM hit (<0.1ms)
     if let Ok(map) = RAM_CACHE.lock() {
@@ -111,7 +142,7 @@ pub async fn get_or_fetch_image(client: &Client, url: &str) -> Result<(Vec<u8>, 
     }
 
     // 4. Direct network fetch (5s timeout) -> fallback to Cloudflare Edge image proxy for flaky http:// hosts
-    let bytes = match fetch_bytes(client, url).await {
+    let raw_bytes = match fetch_bytes(client, url).await {
         Ok(b) => b,
         Err(first_err) => {
             if url.starts_with("http://") {
@@ -140,7 +171,22 @@ pub async fn get_or_fetch_image(client: &Client, url: &str) -> Result<(Vec<u8>, 
         }
     };
 
-    let mime = guess_mime(url, &bytes);
+    let orig_mime = guess_mime(url, &raw_bytes);
+    let url_for_compress = raw_bytes.clone();
+    let _permit = COMPRESS_SEMAPHORE.acquire().await.ok();
+    let compressed = tokio::task::spawn_blocking(move || {
+        compress_to_webp(&url_for_compress, orig_mime, max_width)
+    })
+    .await
+    .ok()
+    .flatten();
+    drop(_permit);
+
+    let (bytes, mime): (Vec<u8>, &'static str) = match compressed {
+        Some(w) => (w, "image/webp"),
+        None => (raw_bytes, orig_mime),
+    };
+
     ram_insert(key, bytes.clone(), mime);
 
     let to_write = bytes.clone();
@@ -157,7 +203,7 @@ pub async fn get_or_fetch_image(client: &Client, url: &str) -> Result<(Vec<u8>, 
     Ok((bytes, mime))
 }
 
-/// Prunes oldest cached images in background if disk cache exceeds 220 MB.
+/// Prunes oldest cached images in background if disk cache exceeds MAX_CACHE_BYTES.
 pub fn prune_cache_if_needed() {
     tokio::task::spawn_blocking(|| {
         let dir = img_cache_dir();

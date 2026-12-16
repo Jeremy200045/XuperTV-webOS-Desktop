@@ -2228,15 +2228,23 @@ pub fn run() {
         .manage(state)
         .register_asynchronous_uri_scheme_protocol("supertvimg", move |_ctx, request, responder| {
             let uri_str = request.uri().to_string();
-            let raw_u = uri_str
-                .split("?u=")
-                .nth(1)
-                .and_then(|q| urlencoding::decode(q).ok())
-                .map(|s| s.into_owned())
-                .unwrap_or_default();
+            let query = uri_str.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let mut raw_u = String::new();
+            let mut max_w: u32 = 260;
+            for pair in query.split('&') {
+                if let Some((k, v)) = pair.split_once('=') {
+                    if k == "u" {
+                        if let Ok(decoded) = urlencoding::decode(v) {
+                            raw_u = decoded.into_owned();
+                        }
+                    } else if k == "w" {
+                        max_w = v.parse::<u32>().unwrap_or(260).clamp(120, 1280);
+                    }
+                }
+            }
             let c = img_client.clone();
             tauri::async_runtime::spawn(async move {
-                match img_cache::get_or_fetch_image(&c, &raw_u).await {
+                match img_cache::get_or_fetch_image(&c, &raw_u, max_w).await {
                     Ok((bytes, mime)) => {
                         let resp = tauri::http::Response::builder()
                             .status(200)
