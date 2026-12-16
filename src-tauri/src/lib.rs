@@ -1032,6 +1032,31 @@ async fn get_detail_meta(
     Ok(fetch_tmdb_detail_meta(&state.client, &title, &kind, year.as_deref(), tmdb_id).await)
 }
 
+async fn ensure_starlatino_vod(state: &AppState) {
+    let has_sl = {
+        let guard = state.store.read().await;
+        guard.vod.iter().any(|i| i.source_id == STARLATINO_SOURCE_ID)
+    };
+    if has_sl {
+        return;
+    }
+    let (sl_movies, sl_series, _) =
+        if let Some(edge) = providers::try_load_starlatino_from_edge(&state.client).await {
+            edge
+        } else {
+            providers::load_starlatino(&state.client).await
+        };
+    if !sl_movies.is_empty() || !sl_series.is_empty() {
+        let mut guard = state.store.write().await;
+        let mut existing: HashSet<String> = guard.vod.iter().map(|i| i.id.clone()).collect();
+        for it in sl_movies.into_iter().chain(sl_series.into_iter()) {
+            if existing.insert(it.id.clone()) {
+                guard.vod.push(it);
+            }
+        }
+    }
+}
+
 #[tauri::command]
 async fn get_series_episodes(
     state: State<'_, AppState>,
@@ -1050,6 +1075,7 @@ async fn get_series_episodes(
             }
         }
     }
+    ensure_starlatino_vod(&state).await;
     // Cross-match TMDB series title against StarLatino series in memory (<2ms!)
     let target = norm_search(&title);
     let matched_sid = {
@@ -1058,9 +1084,13 @@ async fn get_series_episodes(
             .vod
             .iter()
             .find(|i| {
-                i.kind == "series"
-                    && i.xtream_series_id.is_some()
-                    && norm_search(&i.title).contains(&target)
+                if i.kind != "series" || i.xtream_series_id.is_none() {
+                    return false;
+                }
+                let cand = norm_search(&i.title);
+                cand == target
+                    || (!target.is_empty() && cand.contains(&target))
+                    || (cand.len() >= 4 && target.contains(&cand))
             })
             .and_then(|i| i.xtream_series_id.clone())
     };
@@ -1180,6 +1210,8 @@ async fn resolve_playable(
             }
         }
     }
+
+    ensure_starlatino_vod(&state).await;
 
     // Cross-match against StarLatino's 10,566 active movies in <2ms (collect ALL languages, Latino first!)
     let target = norm_search(&item.title);

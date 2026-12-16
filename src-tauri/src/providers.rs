@@ -140,12 +140,10 @@ static EDGE_BOOTSTRAP_CACHE: once_cell::sync::Lazy<tokio::sync::Mutex<Option<(st
     once_cell::sync::Lazy::new(|| tokio::sync::Mutex::new(None));
 
 async fn fetch_edge_bootstrap(client: &Client) -> Option<Value> {
-    {
-        let guard = EDGE_BOOTSTRAP_CACHE.lock().await;
-        if let Some((ts, val)) = guard.as_ref() {
-            if ts.elapsed() < Duration::from_secs(60) {
-                return Some(val.clone());
-            }
+    let mut guard = EDGE_BOOTSTRAP_CACHE.lock().await;
+    if let Some((ts, val)) = guard.as_ref() {
+        if ts.elapsed() < Duration::from_secs(60) {
+            return Some(val.clone());
         }
     }
     let edge_url = crate::env_config::get(
@@ -157,7 +155,7 @@ async fn fetch_edge_bootstrap(client: &Client) -> Option<Value> {
     }
     let resp = client
         .get(&edge_url)
-        .timeout(Duration::from_secs(7))
+        .timeout(Duration::from_secs(25))
         .send()
         .await
         .ok()?;
@@ -165,12 +163,11 @@ async fn fetch_edge_bootstrap(client: &Client) -> Option<Value> {
         return None;
     }
     let v: Value = resp.json().await.ok()?;
-    let mut guard = EDGE_BOOTSTRAP_CACHE.lock().await;
     *guard = Some((std::time::Instant::now(), v.clone()));
     Some(v)
 }
 
-async fn try_load_starlatino_from_edge(
+pub async fn try_load_starlatino_from_edge(
     client: &Client,
 ) -> Option<(Vec<MediaItem>, Vec<MediaItem>, Vec<MediaItem>)> {
     let v = fetch_edge_bootstrap(client).await?;
