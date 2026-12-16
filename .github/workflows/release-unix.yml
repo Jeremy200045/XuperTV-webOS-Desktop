@@ -196,6 +196,8 @@ jobs:
 
           curl -fsSL -o appimagetool.AppImage https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool.AppImage
+          chmod -R a+rX squashfs-root
+          chmod a+rx squashfs-root/AppRun
           ARCH=x86_64 ./appimagetool.AppImage --appimage-extract-and-run squashfs-root "$APPIMAGE"
           ls -lh "$APPIMAGE"
       - name: Upload updated Linux AppImage & deb to v3.0.0 Release

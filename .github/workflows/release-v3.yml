@@ -203,6 +203,8 @@ jobs:
 
           curl -fsSL -o appimagetool.AppImage https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool.AppImage
+          chmod -R a+rX squashfs-root
+          chmod a+rx squashfs-root/AppRun
           ARCH=x86_64 ./appimagetool.AppImage --appimage-extract-and-run squashfs-root "$APPIMAGE"
       - name: Package self-contained Windows Portable ZIP (with libmpv-2.dll + shaders)
         if: matrix.platform == 'windows-latest'
