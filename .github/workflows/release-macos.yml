@@ -1,0 +1,50 @@
+name: Super TV v3 — macOS Only Fast Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - v3-tauri-rust
+      - main
+    paths:
+      - '.github/workflows/release-macos.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    name: macOS Apple Silicon (.dmg)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install macOS libmpv for self-contained DMG bundle
+        run: |
+          brew install mpv
+          MPV_LIB="$(brew --prefix mpv)/lib/libmpv.2.dylib"
+          if [ ! -f "$MPV_LIB" ]; then MPV_LIB="$(brew --prefix mpv)/lib/libmpv.dylib"; fi
+          cp -L "$MPV_LIB" src-tauri/libmpv.2.dylib
+          ls -lh src-tauri/libmpv.2.dylib
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Build Tauri macOS DMG (with sealed GitHub Secrets)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STARLATINO_BASE: ${{ secrets.STARLATINO_BASE }}
+          STARLATINO_USER: ${{ secrets.STARLATINO_USER }}
+          STARLATINO_PASS: ${{ secrets.STARLATINO_PASS }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          LAMOVIE_BASE: ${{ secrets.LAMOVIE_BASE }}
+          ANDROIDLATINO_URL: ${{ secrets.ANDROIDLATINO_URL }}
+      - name: Upload updated macOS DMG to v3.0.0 Release (macOS only)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DMG_FILE="$(ls src-tauri/target/release/bundle/dmg/*.dmg | head -n 1)"
+          echo "Uploading $DMG_FILE to v3.0.0..."
+          gh release upload v3.0.0 "$DMG_FILE" -R ${{ github.repository }} --clobber

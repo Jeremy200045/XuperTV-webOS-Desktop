@@ -255,8 +255,10 @@ impl MpvController {
                 }
             };
 
-            let wid_str = video_hwnd.to_string();
-            set_opt("wid", &wid_str);
+            if video_hwnd != 0 {
+                let wid_str = video_hwnd.to_string();
+                set_opt("wid", &wid_str);
+            }
             // Smart GPU auto-detection: never force hardware GPU if user has no video card / basic adapter
             #[cfg(windows)]
             let has_hw_gpu = {
@@ -282,10 +284,26 @@ impl MpvController {
                 }
                 has_real_gpu
             };
-            #[cfg(not(windows))]
+            #[cfg(target_os = "macos")]
             let has_hw_gpu = {
                 set_opt("vo", "gpu-next,gpu");
-                set_opt("hwdec", "auto-safe");
+                if desired_gpu == "cpu" {
+                    set_opt("hwdec", "no");
+                } else {
+                    set_opt("hwdec", "videotoolbox,auto-safe");
+                }
+                set_opt("tone-mapping", "bt.2446a");
+                set_opt("dither-depth", "auto");
+                true
+            };
+            #[cfg(all(not(windows), not(target_os = "macos")))]
+            let has_hw_gpu = {
+                set_opt("vo", "gpu-next,gpu");
+                if desired_gpu == "cpu" {
+                    set_opt("hwdec", "no");
+                } else {
+                    set_opt("hwdec", "auto-safe");
+                }
                 set_opt("tone-mapping", "bt.2446a");
                 set_opt("dither-depth", "auto");
                 true

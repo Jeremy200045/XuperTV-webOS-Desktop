@@ -1289,14 +1289,21 @@ async fn prefetch_episode_servers(
 }
 
 #[tauri::command]
-fn mpv_set_buffer_profile(state: State<'_, AppState>, profile: String) {
-    state.mpv.set_buffer_profile(&profile);
-    state.mpv2.set_buffer_profile(&profile);
-    state.fast_stream.set_buffer_profile(&profile);
+async fn mpv_set_buffer_profile(state: State<'_, AppState>, profile: String) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    let mpv2 = state.mpv2.clone();
+    let fs = state.fast_stream.clone();
+    tokio::task::spawn_blocking(move || {
+        mpv.set_buffer_profile(&profile);
+        mpv2.set_buffer_profile(&profile);
+        fs.set_buffer_profile(&profile);
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_open(
+async fn mpv_open(
     window: WebviewWindow,
     state: State<'_, AppState>,
     url: String,
@@ -1315,105 +1322,161 @@ fn mpv_open(
     #[cfg(not(windows))]
     let hwnd: isize = 0;
     let res_dir = window.app_handle().path().resource_dir().ok();
-    state.mpv.ensure_init(hwnd, res_dir)?;
-    state.mpv.set_rect(x, y, w, h, true);
-    state.mpv.open(
-        &url,
-        user_agent.as_deref(),
-        referer.as_deref(),
-        is_live,
-        muted,
-        start_sec,
-    )?;
-    Ok(state.mpv.playback_serial())
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || {
+        mpv.ensure_init(hwnd, res_dir)?;
+        mpv.set_rect(x, y, w, h, true);
+        mpv.open(
+            &url,
+            user_agent.as_deref(),
+            referer.as_deref(),
+            is_live,
+            muted,
+            start_sec,
+        )?;
+        Ok(mpv.playback_serial())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn mpv_set_rect(state: State<'_, AppState>, x: i32, y: i32, w: i32, h: i32, visible: bool) {
-    state.mpv.set_rect(x, y, w, h, visible);
+async fn mpv_set_rect(state: State<'_, AppState>, x: i32, y: i32, w: i32, h: i32, visible: bool) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.set_rect(x, y, w, h, visible))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_stop(state: State<'_, AppState>) {
-    state.mpv.stop();
+async fn mpv_stop(state: State<'_, AppState>) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.stop())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_toggle_pause(state: State<'_, AppState>) {
-    state.mpv.toggle_pause();
+async fn mpv_toggle_pause(state: State<'_, AppState>) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.toggle_pause())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_set_mute(state: State<'_, AppState>, muted: bool) {
-    state.mpv.set_mute(muted);
+async fn mpv_set_mute(state: State<'_, AppState>, muted: bool) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.set_mute(muted))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_seek(state: State<'_, AppState>, seconds: f64, relative: bool) {
-    state.mpv.seek(seconds, relative);
+async fn mpv_seek(state: State<'_, AppState>, seconds: f64, relative: bool) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.seek(seconds, relative))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_set_volume(state: State<'_, AppState>, volume: f64) {
-    state.mpv.set_volume(volume);
+async fn mpv_set_volume(state: State<'_, AppState>, volume: f64) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.set_volume(volume))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_set_speed(state: State<'_, AppState>, rate: f64) {
-    state.mpv.set_speed(rate);
+async fn mpv_set_speed(state: State<'_, AppState>, rate: f64) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.set_speed(rate))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_set_fit_mode(state: State<'_, AppState>, mode: i32) {
-    state.mpv.set_fit_mode(mode);
+async fn mpv_set_fit_mode(state: State<'_, AppState>, mode: i32) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.set_fit_mode(mode))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_set_audio_delay(state: State<'_, AppState>, sec: f64) {
-    state.mpv.set_audio_delay(sec);
+async fn mpv_set_audio_delay(state: State<'_, AppState>, sec: f64) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.set_audio_delay(sec))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_set_sub_delay(state: State<'_, AppState>, sec: f64) {
-    state.mpv.set_sub_delay(sec);
+async fn mpv_set_sub_delay(state: State<'_, AppState>, sec: f64) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.set_sub_delay(sec))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_add_sub_url(state: State<'_, AppState>, url: String) {
-    state.mpv.add_sub_url(&url);
+async fn mpv_add_sub_url(state: State<'_, AppState>, url: String) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.add_sub_url(&url))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_set_audio(state: State<'_, AppState>, id: i64) {
-    state.mpv.set_audio_track(id);
+async fn mpv_set_audio(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.set_audio_track(id))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_set_sub(state: State<'_, AppState>, id: i64) {
-    state.mpv.set_sub_track(id);
+async fn mpv_set_sub(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.set_sub_track(id))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_set_gpu(state: State<'_, AppState>, mode: String) {
-    state.mpv.set_gpu_mode(&mode);
+async fn mpv_set_gpu(state: State<'_, AppState>, mode: String) -> Result<(), String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.set_gpu_mode(&mode))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv_apply_scaling(state: State<'_, AppState>, opts: ScalingOptions) -> Result<String, String> {
-    state.mpv.apply_scaling(&opts)
+async fn mpv_apply_scaling(state: State<'_, AppState>, opts: ScalingOptions) -> Result<String, String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.apply_scaling(&opts))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn mpv_apply_custom_shaders(
+async fn mpv_apply_custom_shaders(
     state: State<'_, AppState>,
     items: Vec<(String, f32)>,
 ) -> Result<String, String> {
-    state.mpv.apply_custom_shaders(&items)
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.apply_custom_shaders(&items))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn mpv_status(state: State<'_, AppState>) -> PlayerStatus {
-    state.mpv.get_status()
+async fn mpv_status(state: State<'_, AppState>) -> Result<PlayerStatus, String> {
+    let mpv = state.mpv.clone();
+    tokio::task::spawn_blocking(move || mpv.get_status())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1684,29 +1747,35 @@ async fn download_stream(
 }
 
 #[tauri::command]
-fn mpv_get_stats(state: State<'_, AppState>) -> serde_json::Value {
-    let mut v = state.mpv.get_stats();
+async fn mpv_get_stats(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let mpv = state.mpv.clone();
+    let gpu_name = state.gpu.name.clone();
     let tele = state.fast_stream.get_telemetry();
     let live = state.fast_stream.get_live_telemetry();
-    if let Some(obj) = v.as_object_mut() {
-        obj.insert("gpu_name".to_string(), serde_json::json!(state.gpu.name));
-        obj.insert("resolve_ms".to_string(), serde_json::json!(tele.resolve_ms));
-        obj.insert("cache_hit".to_string(), serde_json::json!(tele.cache_hit));
-        obj.insert(
-            "live_resolve_ms".to_string(),
-            serde_json::json!(live.resolve_ms),
-        );
-        obj.insert(
-            "live_cache_hit".to_string(),
-            serde_json::json!(live.cache_hit),
-        );
-    }
-    v
+    tokio::task::spawn_blocking(move || {
+        let mut v = mpv.get_stats();
+        if let Some(obj) = v.as_object_mut() {
+            obj.insert("gpu_name".to_string(), serde_json::json!(gpu_name));
+            obj.insert("resolve_ms".to_string(), serde_json::json!(tele.resolve_ms));
+            obj.insert("cache_hit".to_string(), serde_json::json!(tele.cache_hit));
+            obj.insert(
+                "live_resolve_ms".to_string(),
+                serde_json::json!(live.resolve_ms),
+            );
+            obj.insert(
+                "live_cache_hit".to_string(),
+                serde_json::json!(live.cache_hit),
+            );
+        }
+        v
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /* ───────── SECOND NATIVE LIBMPV FOR DUAL-SCREEN LIVE TV ("VISTA DOBLE") ───────── */
 #[tauri::command]
-fn mpv2_open(
+async fn mpv2_open(
     state: State<'_, AppState>,
     window: WebviewWindow,
     url: String,
@@ -1719,37 +1788,54 @@ fn mpv2_open(
     h: Option<i32>,
 ) -> Result<(), String> {
     #[cfg(windows)]
-    {
-        let hwnd = window.hwnd().map_err(|e| format!("HWND error: {}", e))?.0 as isize;
-        let res_dir = window.app_handle().path().resource_dir().ok();
-        state.mpv2.ensure_init(hwnd, res_dir)?;
-    }
-    if let (Some(x), Some(y), Some(w), Some(h)) = (x, y, w, h) {
-        state.mpv2.set_rect(x, y, w, h, true);
-    }
-    state.mpv2.open(
-        &url,
-        user_agent.as_deref(),
-        referer.as_deref(),
-        true,
-        muted.unwrap_or(true),
-        None,
-    )
+    let hwnd = window.hwnd().map_err(|e| format!("HWND error: {}", e))?.0 as isize;
+    #[cfg(not(windows))]
+    let hwnd: isize = 0;
+    let res_dir = window.app_handle().path().resource_dir().ok();
+    let mpv2 = state.mpv2.clone();
+    tokio::task::spawn_blocking(move || {
+        #[cfg(windows)]
+        mpv2.ensure_init(hwnd, res_dir)?;
+        #[cfg(not(windows))]
+        let _ = (hwnd, res_dir);
+        if let (Some(x), Some(y), Some(w), Some(h)) = (x, y, w, h) {
+            mpv2.set_rect(x, y, w, h, true);
+        }
+        mpv2.open(
+            &url,
+            user_agent.as_deref(),
+            referer.as_deref(),
+            true,
+            muted.unwrap_or(true),
+            None,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn mpv2_set_rect(state: State<'_, AppState>, x: i32, y: i32, w: i32, h: i32, visible: bool) {
-    state.mpv2.set_rect(x, y, w, h, visible);
+async fn mpv2_set_rect(state: State<'_, AppState>, x: i32, y: i32, w: i32, h: i32, visible: bool) -> Result<(), String> {
+    let mpv2 = state.mpv2.clone();
+    tokio::task::spawn_blocking(move || mpv2.set_rect(x, y, w, h, visible))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv2_set_mute(state: State<'_, AppState>, muted: bool) {
-    state.mpv2.set_mute(muted);
+async fn mpv2_set_mute(state: State<'_, AppState>, muted: bool) -> Result<(), String> {
+    let mpv2 = state.mpv2.clone();
+    tokio::task::spawn_blocking(move || mpv2.set_mute(muted))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn mpv2_stop(state: State<'_, AppState>) {
-    state.mpv2.stop();
+async fn mpv2_stop(state: State<'_, AppState>) -> Result<(), String> {
+    let mpv2 = state.mpv2.clone();
+    tokio::task::spawn_blocking(move || mpv2.stop())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /* ───────── SQLITE: WATCH PROGRESS, SERVER RANKING, EPG SEARCH, KV, OFFLINE DOWNLOADS ───────── */
