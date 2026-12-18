@@ -169,11 +169,17 @@ bool CatalogModel::ensureMpv() {
 
     if (!m_videoHwnd && m_hostWinId) {
         HWND parent = reinterpret_cast<HWND>(m_hostWinId);
+        RECT rc{};
+        GetClientRect(parent, &rc);
+        POINT pt{ 0, 58 };
+        ClientToScreen(parent, &pt);
+        int vw = std::max(320L, rc.right - rc.left);
+        int vh = std::max(200L, (rc.bottom - rc.top) - 148);
         HWND child = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             L"STATIC", L"",
-            WS_POPUP | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
-            0, 0, 800, 500, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+            WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+            pt.x, pt.y, vw, vh, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
         m_videoHwnd = reinterpret_cast<quintptr>(child);
     }
 

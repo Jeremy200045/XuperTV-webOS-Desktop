@@ -198,11 +198,11 @@ ApplicationWindow {
 
                 RowLayout {
                     Layout.fillWidth: true; spacing: 10
-                    Button {
-                        implicitWidth: 36; implicitHeight: 36
-                        background: Rectangle { color: "#FFFFFF"; radius: 18 }
-                        contentItem: Text { text: "▶"; color: "#0B0E14"; font.pixelSize: 14; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                        onClicked: catalogModel.togglePause()
+                    Rectangle {
+                        width: 36; height: 36; radius: 18
+                        color: playMa.containsMouse ? "#E2E8F0" : "#FFFFFF"
+                        Text { anchors.centerIn: parent; text: "▶"; color: "#0B0E14"; font.pixelSize: 14; font.bold: true }
+                        MouseArea { id: playMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: catalogModel.togglePause() }
                     }
                     Button {
                         implicitWidth: 52; implicitHeight: 32
