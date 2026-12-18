@@ -1,6 +1,4 @@
-using System.Diagnostics;
-using System.Net.Http.Headers;
-using System.Net.Sockets;
+using System.Net;
 using System.Text.Json;
 using Avalonia.Media.Imaging;
 
@@ -15,148 +13,93 @@ public sealed class MagisItem
     public string? Year { get; init; }
     public string? Rating { get; init; }
     public string? Group { get; init; }
+    public string? StreamUrl { get; init; }
+    public bool IsAnime { get; init; }
+    public bool IsKids { get; init; }
     public Bitmap? PosterBitmap { get; set; }
 }
 
 public sealed class MagisService : IDisposable
 {
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
-    private Process? _proc;
-    private int _port;
-    private string _token = "";
+    private const string BootstrapUrl = "https://supertv-v3-worker.supertv-jeremy.workers.dev/api/bootstrap";
+    private readonly HttpClient _http;
+    private readonly List<MagisItem> _movies = [];
+    private readonly List<MagisItem> _series = [];
     public bool IsReady { get; private set; }
+
+    public MagisService()
+    {
+        var handler = new HttpClientHandler
+        {
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+        };
+        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(25) };
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("VLC/3.0.20 LibVLC/3.0.20");
+    }
 
     public async Task<bool> StartAsync()
     {
         if (IsReady) return true;
-        var svcDir = FindServiceDir();
-        if (svcDir == null) return false;
-
-        _port = PickFreePort();
-        var relayPort = PickFreePort();
-        _token = Guid.NewGuid().ToString("N");
-
-        var psi = new ProcessStartInfo
-        {
-            FileName = "node",
-            Arguments = "index.js",
-            WorkingDirectory = svcDir,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        psi.Environment["XUPER_SERVICE_PORT"] = _port.ToString();
-        psi.Environment["XUPER_RELAY_PORT"] = relayPort.ToString();
-        psi.Environment["XUPER_API_TOKEN"] = _token;
-
         try
         {
-            _proc = Process.Start(psi);
-            if (_proc == null) return false;
+            var json = await _http.GetStringAsync(BootstrapUrl);
+            using var doc = JsonDocument.Parse(json);
+            _movies.Clear();
+            _series.Clear();
+
+            ParseArray(doc.RootElement, "movies", _movies);
+            ParseArray(doc.RootElement, "series", _series);
+            IsReady = _movies.Count > 0 || _series.Count > 0;
+            return IsReady;
         }
         catch
         {
             return false;
         }
-
-        for (var i = 0; i < 30; i++)
-        {
-            await Task.Delay(350);
-            try
-            {
-                using var req = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{_port}/health");
-                req.Headers.Add("X-Xuper-Token", _token);
-                var res = await _http.SendAsync(req);
-                if (res.IsSuccessStatusCode)
-                {
-                    IsReady = true;
-                    return true;
-                }
-            }
-            catch { }
-        }
-        return false;
     }
 
-    public async Task<List<MagisItem>> LoadHomeAsync(string section, int page = 1)
+    private static void ParseArray(JsonElement root, string prop, List<MagisItem> target)
     {
-        if (!IsReady) return [];
-        try
+        if (!root.TryGetProperty(prop, out var arr) || arr.ValueKind != JsonValueKind.Array) return;
+        foreach (var el in arr.EnumerateArray())
         {
-            var body = JsonSerializer.Serialize(new { root = section, pageNum = page });
-            using var req = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{_port}/home");
-            req.Headers.Add("X-Xuper-Token", _token);
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
-            req.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
-            var res = await _http.SendAsync(req);
-            if (!res.IsSuccessStatusCode) return [];
+            var id = el.TryGetProperty("id", out var idP) ? idP.GetString() ?? "" : "";
+            var title = el.TryGetProperty("title", out var tP) ? tP.GetString() ?? "" : "";
+            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title)) continue;
 
-            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
-            var list = new List<MagisItem>();
-            if (doc.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
+            target.Add(new MagisItem
             {
-                foreach (var el in items.EnumerateArray())
-                {
-                    var id = el.TryGetProperty("contentId", out var cidP) ? cidP.ToString()
-                        : el.TryGetProperty("id", out var idP) ? idP.ToString() : "";
-                    var title = el.TryGetProperty("title", out var tP) ? tP.GetString() ?? ""
-                        : el.TryGetProperty("name", out var nP) ? nP.GetString() ?? "" : "";
-                    if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title)) continue;
-                    var poster = el.TryGetProperty("poster", out var pP) ? pP.GetString()
-                        : el.TryGetProperty("cover", out var cP) ? cP.GetString() : null;
-                    list.Add(new MagisItem
-                    {
-                        Id = id,
-                        Title = title,
-                        Kind = el.TryGetProperty("kind", out var kP) ? kP.GetString() ?? "movie" : "movie",
-                        PosterUrl = poster,
-                        Year = el.TryGetProperty("year", out var yP) ? yP.ToString() : null,
-                        Rating = el.TryGetProperty("rating", out var rP) ? rP.ToString() : null,
-                        Group = section,
-                    });
-                }
-            }
-            return list;
-        }
-        catch
-        {
-            return [];
+                Id = id,
+                Title = title,
+                Kind = el.TryGetProperty("kind", out var kP) ? kP.GetString() ?? "movie" : "movie",
+                PosterUrl = el.TryGetProperty("poster_url", out var pP) ? pP.GetString() : null,
+                Year = el.TryGetProperty("year", out var yP) ? yP.GetString() : null,
+                Rating = el.TryGetProperty("rating", out var rP) ? rP.GetString() : null,
+                Group = el.TryGetProperty("group", out var gP) ? gP.GetString() : null,
+                StreamUrl = el.TryGetProperty("stream_url", out var sP) ? sP.GetString() : null,
+                IsAnime = el.TryGetProperty("is_anime", out var aP) && aP.ValueKind == JsonValueKind.True,
+                IsKids = el.TryGetProperty("is_kids", out var kdP) && kdP.ValueKind == JsonValueKind.True,
+            });
         }
     }
 
-    public async Task<string?> ResolveVodAsync(string contentId, string title)
+    public Task<List<MagisItem>> LoadHomeAsync(string section, int page = 1)
     {
-        if (!IsReady) return null;
-        try
+        IEnumerable<MagisItem> src = section switch
         {
-            var body = JsonSerializer.Serialize(new { contentId, title, quality = "1080" });
-            using var req = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{_port}/resolve");
-            req.Headers.Add("X-Xuper-Token", _token);
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
-            req.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
-            var res = await _http.SendAsync(req);
-            if (!res.IsSuccessStatusCode) return null;
+            "movies" => _movies,
+            "series" => _series,
+            "anime" => _movies.Concat(_series).Where(i => i.IsAnime),
+            "kids" => _movies.Concat(_series).Where(i => i.IsKids),
+            _ => _movies.Where(i => !string.IsNullOrWhiteSpace(i.PosterUrl)),
+        };
+        return Task.FromResult(src.Take(60).ToList());
+    }
 
-            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
-            if (doc.RootElement.TryGetProperty("url", out var uP))
-            {
-                var u = uP.GetString();
-                if (!string.IsNullOrWhiteSpace(u) && u.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-                    return u;
-            }
-            if (doc.RootElement.TryGetProperty("proxyPath", out var ppP))
-            {
-                var u = ppP.GetString();
-                if (!string.IsNullOrWhiteSpace(u) && u.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-                    return u;
-            }
-            return null;
-        }
-        catch
-        {
-            return null;
-        }
+    public Task<string?> ResolveVodAsync(string contentId, string title)
+    {
+        var found = _movies.FirstOrDefault(m => m.Id == contentId);
+        return Task.FromResult(found?.StreamUrl);
     }
 
     public async Task<Bitmap?> LoadPosterAsync(string? url)
@@ -175,34 +118,5 @@ public sealed class MagisService : IDisposable
         }
     }
 
-    private static int PickFreePort()
-    {
-        var l = new TcpListener(System.Net.IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
-
-    private static string? FindServiceDir()
-    {
-        var candidates = new[]
-        {
-            Path.Combine(AppContext.BaseDirectory, "supertv-service"),
-            @"C:\Users\Usuario\Desktop\SuperTV-Tauri\src-tauri\supertv-service",
-            @"C:\Users\Usuario\Desktop\SuperTV-Tauri-App\supertv-service",
-        };
-        return candidates.FirstOrDefault(d => File.Exists(Path.Combine(d, "index.js")));
-    }
-
-    public void Dispose()
-    {
-        try
-        {
-            if (_proc is { HasExited: false })
-                _proc.Kill(entireProcessTree: true);
-        }
-        catch { }
-        _http.Dispose();
-    }
+    public void Dispose() => _http.Dispose();
 }
