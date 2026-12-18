@@ -204,6 +204,8 @@ bool CatalogModel::ensureMpv() {
     }
 
     // Rust SuperTV GPU + fast-start + 600s readahead buffer tuning
+    setOpt(m_mpv, "vo", "gpu");
+    setOpt(m_mpv, "gpu-api", "d3d11");
     setOpt(m_mpv, "input-default-bindings", "yes");
     setOpt(m_mpv, "input-vo-keyboard", "yes");
     setOpt(m_mpv, "hwdec", "d3d11va,auto-safe");
@@ -231,7 +233,7 @@ void CatalogModel::setVideoBounds(int x, int y, int w, int h, bool visible) {
     if (visible && w > 0 && h > 0) {
         POINT pt { x, y };
         ClientToScreen(parent, &pt);
-        SetWindowPos(hwnd, HWND_TOP, pt.x, pt.y, w, h, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+        SetWindowPos(hwnd, HWND_TOPMOST, pt.x, pt.y, w, h, SWP_SHOWWINDOW | SWP_NOACTIVATE);
     } else {
         ShowWindow(hwnd, SW_HIDE);
     }

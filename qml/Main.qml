@@ -201,7 +201,7 @@ ApplicationWindow {
                     Button {
                         implicitWidth: 36; implicitHeight: 36
                         background: Rectangle { color: "#FFFFFF"; radius: 18 }
-                        contentItem: Text { text: "⏯"; color: "#0B0E14"; font.pixelSize: 15; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        contentItem: Text { text: "▶"; color: "#0B0E14"; font.pixelSize: 14; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         onClicked: catalogModel.togglePause()
                     }
                     Button {
@@ -216,7 +216,7 @@ ApplicationWindow {
                         contentItem: Text { text: "10s ↻"; color: "#E2E8F0"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         onClicked: catalogModel.seekRelative(10)
                     }
-                    Text { text: "🔊"; color: "#E2E8F0"; font.pixelSize: 13 }
+                    Text { text: "Vol"; color: "#9CA3AF"; font.pixelSize: 12 }
                     Slider {
                         Layout.preferredWidth: 90
                         from: 0; to: 100; value: 100
@@ -233,9 +233,9 @@ ApplicationWindow {
                         }
                     }
                     Button {
-                        implicitWidth: 84; implicitHeight: 32
+                        implicitWidth: 80; implicitHeight: 32
                         background: Rectangle { color: parent.hovered ? "#334155" : "#1E293B"; radius: 6 }
-                        contentItem: Text { text: "⏹ Detener"; color: "#F8FAFC"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        contentItem: Text { text: "Detener"; color: "#F8FAFC"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         onClicked: {
                             catalogModel.stopPlayer()
                             win.playerOpen = false
