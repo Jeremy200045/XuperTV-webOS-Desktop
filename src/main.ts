@@ -22,7 +22,11 @@ function cachedImg(url?: string | null, maxW = 260): string {
   if (!u) return '';
   if (!IS_TAURI) return webCachedImg(u);
   if (u.startsWith('http://') || u.startsWith('https://')) {
-    return `http://supertvimg.localhost/?u=${encodeURIComponent(u)}&w=${maxW}`;
+    // Windows/Android map custom schemes to http://<scheme>.localhost; macOS/Linux use <scheme>://localhost.
+    const host = /Windows|Android/i.test(navigator.userAgent)
+      ? 'http://supertvimg.localhost/'
+      : 'supertvimg://localhost/';
+    return `${host}?u=${encodeURIComponent(u)}&w=${maxW}`;
   }
   return u;
 }
