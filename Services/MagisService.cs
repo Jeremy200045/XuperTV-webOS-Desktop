@@ -84,8 +84,11 @@ public sealed class MagisService : IDisposable
         if (!IsReady) return [];
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{_port}/api/home?section={Uri.EscapeDataString(section)}&page={page}");
+            var body = JsonSerializer.Serialize(new { root = section, pageNum = page });
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{_port}/home");
             req.Headers.Add("X-Xuper-Token", _token);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+            req.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
             var res = await _http.SendAsync(req);
             if (!res.IsSuccessStatusCode) return [];
 
@@ -95,15 +98,19 @@ public sealed class MagisService : IDisposable
             {
                 foreach (var el in items.EnumerateArray())
                 {
-                    var id = el.TryGetProperty("id", out var idP) ? idP.ToString() : "";
-                    var title = el.TryGetProperty("title", out var tP) ? tP.GetString() ?? "" : "";
+                    var id = el.TryGetProperty("contentId", out var cidP) ? cidP.ToString()
+                        : el.TryGetProperty("id", out var idP) ? idP.ToString() : "";
+                    var title = el.TryGetProperty("title", out var tP) ? tP.GetString() ?? ""
+                        : el.TryGetProperty("name", out var nP) ? nP.GetString() ?? "" : "";
                     if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title)) continue;
+                    var poster = el.TryGetProperty("poster", out var pP) ? pP.GetString()
+                        : el.TryGetProperty("cover", out var cP) ? cP.GetString() : null;
                     list.Add(new MagisItem
                     {
                         Id = id,
                         Title = title,
                         Kind = el.TryGetProperty("kind", out var kP) ? kP.GetString() ?? "movie" : "movie",
-                        PosterUrl = el.TryGetProperty("poster", out var pP) ? pP.GetString() : null,
+                        PosterUrl = poster,
                         Year = el.TryGetProperty("year", out var yP) ? yP.ToString() : null,
                         Rating = el.TryGetProperty("rating", out var rP) ? rP.ToString() : null,
                         Group = section,
@@ -115,6 +122,40 @@ public sealed class MagisService : IDisposable
         catch
         {
             return [];
+        }
+    }
+
+    public async Task<string?> ResolveVodAsync(string contentId, string title)
+    {
+        if (!IsReady) return null;
+        try
+        {
+            var body = JsonSerializer.Serialize(new { contentId, title, quality = "1080" });
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{_port}/resolve");
+            req.Headers.Add("X-Xuper-Token", _token);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+            req.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+            var res = await _http.SendAsync(req);
+            if (!res.IsSuccessStatusCode) return null;
+
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            if (doc.RootElement.TryGetProperty("url", out var uP))
+            {
+                var u = uP.GetString();
+                if (!string.IsNullOrWhiteSpace(u) && u.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                    return u;
+            }
+            if (doc.RootElement.TryGetProperty("proxyPath", out var ppP))
+            {
+                var u = ppP.GetString();
+                if (!string.IsNullOrWhiteSpace(u) && u.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                    return u;
+            }
+            return null;
+        }
+        catch
+        {
+            return null;
         }
     }
 

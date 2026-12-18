@@ -8,6 +8,7 @@ namespace SuperTV.Avalonia;
 public partial class MainWindow : Window
 {
     private readonly MagisService _magis = new();
+    private readonly MpvPlayer _mpv = new();
     private readonly ObservableCollection<MagisItem> _items = [];
 
     public MainWindow()
@@ -15,7 +16,11 @@ public partial class MainWindow : Window
         InitializeComponent();
         CatalogItems.ItemsSource = _items;
         Opened += async (_, _) => await InitAsync();
-        Closed += (_, _) => _magis.Dispose();
+        Closed += (_, _) =>
+        {
+            _mpv.Dispose();
+            _magis.Dispose();
+        };
     }
 
     private async Task InitAsync()
@@ -35,6 +40,25 @@ public partial class MainWindow : Window
         if (sender is Button { Tag: string sec } btn)
         {
             await LoadSectionAsync(sec, btn.Content?.ToString() ?? sec);
+        }
+    }
+
+    private async void OnItemClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: MagisItem item })
+        {
+            StatusText.Text = $"Resolviendo {item.Title}...";
+            var url = await _magis.ResolveVodAsync(item.Id, item.Title);
+            if (url == null)
+            {
+                StatusText.Text = $"No se encontró stream para {item.Title}.";
+                return;
+            }
+            StatusText.Text = $"Reproduciendo {item.Title}...";
+            if (!_mpv.Play(url, item.Title))
+            {
+                StatusText.Text = "Falta libmpv-2.dll para reproducir.";
+            }
         }
     }
 
