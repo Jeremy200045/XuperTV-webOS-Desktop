@@ -1,0 +1,57 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:svc="using:SuperTV.Avalonia.Services"
+        x:Class="SuperTV.Avalonia.MainWindow"
+        Title="Super TV — Avalonia UI (C#)"
+        Width="1280" Height="800"
+        Background="#0B0E14"
+        Foreground="#F3F4F6">
+
+  <Grid ColumnDefinitions="220,*">
+    <!-- Sidebar -->
+    <Border Grid.Column="0" Background="#111622" BorderBrush="#1F2937" BorderThickness="0,0,1,0" Padding="18">
+      <StackPanel Spacing="12">
+        <TextBlock Text="SUPER TV" FontSize="22" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,4"/>
+        <TextBlock Text="C# Avalonia UI · Magis" FontSize="12" Foreground="#9CA3AF" Margin="0,0,0,16"/>
+
+        <Button Content="Destacados" HorizontalAlignment="Stretch" Click="OnSectionClick" Tag="featured"/>
+        <Button Content="Películas" HorizontalAlignment="Stretch" Click="OnSectionClick" Tag="movies"/>
+        <Button Content="Series" HorizontalAlignment="Stretch" Click="OnSectionClick" Tag="series"/>
+        <Button Content="Anime" HorizontalAlignment="Stretch" Click="OnSectionClick" Tag="anime"/>
+        <Button Content="Kids" HorizontalAlignment="Stretch" Click="OnSectionClick" Tag="kids"/>
+
+        <TextBlock x:Name="StatusText" Text="Iniciando Magis..." FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,24,0,0"/>
+      </StackPanel>
+    </Border>
+
+    <!-- Catalog Grid -->
+    <Grid Grid.Column="1" RowDefinitions="Auto,*" Margin="24">
+      <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12" Margin="0,0,0,16">
+        <TextBlock x:Name="HeaderTitle" Text="Catálogo Magis · Destacados" FontSize="22" FontWeight="SemiBold"/>
+      </StackPanel>
+
+      <ScrollViewer Grid.Row="1">
+        <ItemsControl x:Name="CatalogItems">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" ItemWidth="175" ItemHeight="280"/>
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="svc:MagisItem">
+              <Border Margin="8" Background="#151B28" CornerRadius="10" Padding="8" BorderBrush="#243044" BorderThickness="1">
+                <StackPanel Spacing="6">
+                  <Border Height="200" CornerRadius="6" ClipToBounds="True" Background="#1F2937">
+                    <Image Source="{Binding PosterBitmap}" Stretch="UniformToFill"/>
+                  </Border>
+                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                  <TextBlock Text="{Binding Year}" FontSize="11" Foreground="#9CA3AF"/>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Grid>
+  </Grid>
+</Window>
