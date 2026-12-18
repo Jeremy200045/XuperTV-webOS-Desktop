@@ -16,6 +16,9 @@ int main(int argc, char* argv[]) {
 
     if (auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().first())) {
         model.setHostWindow(win->winId());
+        QMetaObject::invokeMethod(&model, [&model]() {
+            model.stopPlayer();
+        }, Qt::QueuedConnection);
     }
     model.loadBootstrap();
     return app.exec();

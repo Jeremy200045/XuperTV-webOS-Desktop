@@ -249,6 +249,10 @@ void CatalogModel::setVideoBounds(int x, int y, int w, int h, bool visible) {
 bool CatalogModel::playStream(const QString& url, const QString& title) {
     if (url.isEmpty() || !ensureMpv()) return false;
 #ifdef _WIN32
+    if (m_videoHwnd) {
+        ShowWindow(reinterpret_cast<HWND>(m_videoHwnd), SW_SHOW);
+        UpdateWindow(reinterpret_cast<HWND>(m_videoHwnd));
+    }
     const QByteArray u8 = url.toUtf8();
     const char* args[] = { "loadfile", u8.constData(), nullptr };
     setStatus("Reproduciendo " + title + "...");
