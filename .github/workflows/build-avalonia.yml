@@ -6,6 +6,9 @@ on:
     branches:
       - avalonia-ui
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Avalonia (win-x64)
@@ -17,8 +20,15 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Restore & Publish Self-Contained (Windows x64)
         run: dotnet publish SuperTV.Avalonia.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
-      - name: Upload Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: SuperTV-Avalonia-Windows-x64
-          path: publish/
+      - name: Package & Publish to avalonia-preview release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Compress-Archive -Path "publish/*" -DestinationPath "SuperTV-Avalonia-Windows-x64.zip" -Force
+          gh release view avalonia-preview -R ${{ github.repository }} 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create avalonia-preview "SuperTV-Avalonia-Windows-x64.zip" -R ${{ github.repository }} --prerelease --title "Super TV Avalonia UI (Preview)" --notes "Compilación C# Avalonia UI para Windows x64"
+          } else {
+            gh release upload avalonia-preview "SuperTV-Avalonia-Windows-x64.zip" -R ${{ github.repository }} --clobber
+          }
