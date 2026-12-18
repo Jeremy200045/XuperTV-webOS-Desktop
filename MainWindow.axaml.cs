@@ -25,11 +25,11 @@ public partial class MainWindow : Window
 
     private async Task InitAsync()
     {
-        StatusText.Text = "Conectando al motor Magis...";
+        StatusText.Text = "Conectando al catálogo...";
         var ok = await _magis.StartAsync();
         if (!ok)
         {
-            StatusText.Text = "No se encontró supertv-service o Node.js.";
+            StatusText.Text = "No se pudo conectar al servidor.";
             return;
         }
         await LoadSectionAsync("featured", "Destacados");
@@ -54,17 +54,33 @@ public partial class MainWindow : Window
                 StatusText.Text = $"No se encontró stream para {item.Title}.";
                 return;
             }
-            StatusText.Text = $"Reproduciendo {item.Title}...";
-            if (!_mpv.Play(url, item.Title))
+            PlayerTitle.Text = item.Title;
+            CatalogView.IsVisible = false;
+            PlayerView.IsVisible = true;
+            await Task.Delay(60);
+
+            if (!_mpv.Play(url, item.Title, VideoHost.Handle))
             {
                 StatusText.Text = "Falta libmpv-2.dll para reproducir.";
+                PlayerView.IsVisible = false;
+                CatalogView.IsVisible = true;
             }
         }
     }
 
+    private void OnPlayPauseClick(object? sender, RoutedEventArgs e) => _mpv.TogglePause();
+
+    private void OnBackClick(object? sender, RoutedEventArgs e)
+    {
+        _mpv.Stop();
+        PlayerView.IsVisible = false;
+        CatalogView.IsVisible = true;
+        StatusText.Text = "Listo.";
+    }
+
     private async Task LoadSectionAsync(string section, string label)
     {
-        HeaderTitle.Text = $"Catálogo Magis · {label}";
+        HeaderTitle.Text = $"Catálogo · {label}";
         StatusText.Text = $"Cargando {label}...";
         _items.Clear();
 
@@ -75,9 +91,19 @@ public partial class MainWindow : Window
         }
         StatusText.Text = $"{list.Count} títulos cargados en {label}.";
 
-        foreach (var item in list)
+        using var sem = new SemaphoreSlim(6);
+        var tasks = list.Select(async item =>
         {
-            item.PosterBitmap = await _magis.LoadPosterAsync(item.PosterUrl);
-        }
+            await sem.WaitAsync();
+            try
+            {
+                item.PosterBitmap = await _magis.LoadPosterAsync(item.PosterUrl);
+            }
+            finally
+            {
+                sem.Release();
+            }
+        });
+        await Task.WhenAll(tasks);
     }
 }

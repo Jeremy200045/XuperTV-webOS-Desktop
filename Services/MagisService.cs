@@ -1,11 +1,15 @@
+using System.ComponentModel;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Avalonia.Media.Imaging;
 
 namespace SuperTV.Avalonia.Services;
 
-public sealed class MagisItem
+public sealed class MagisItem : INotifyPropertyChanged
 {
+    private Bitmap? _posterBitmap;
+
     public string Id { get; init; } = "";
     public string Title { get; init; } = "";
     public string Kind { get; init; } = "movie";
@@ -16,7 +20,23 @@ public sealed class MagisItem
     public string? StreamUrl { get; init; }
     public bool IsAnime { get; init; }
     public bool IsKids { get; init; }
-    public Bitmap? PosterBitmap { get; set; }
+
+    public Bitmap? PosterBitmap
+    {
+        get => _posterBitmap;
+        set
+        {
+            if (!Equals(_posterBitmap, value))
+            {
+                _posterBitmap = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
 public sealed class MagisService : IDisposable
@@ -114,6 +134,17 @@ public sealed class MagisService : IDisposable
         }
         catch
         {
+            if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var proxied = $"https://supertv-v3-worker.supertv-jeremy.workers.dev/api/img?url={Uri.EscapeDataString(url)}";
+                    var bytes = await _http.GetByteArrayAsync(proxied);
+                    using var ms = new MemoryStream(bytes);
+                    return Bitmap.DecodeToWidth(ms, 240);
+                }
+                catch { }
+            }
             return null;
         }
     }

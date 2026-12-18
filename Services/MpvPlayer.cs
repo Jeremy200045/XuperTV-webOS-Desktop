@@ -21,7 +21,7 @@ public sealed class MpvPlayer : IDisposable
     private MpvCommandFn? _command;
     private MpvTerminateDestroyFn? _destroy;
 
-    public bool EnsureInit()
+    public bool EnsureInit(nint wid = 0)
     {
         if (_mpv != 0) return true;
         var dllPath = FindLibmpv();
@@ -37,29 +37,46 @@ public sealed class MpvPlayer : IDisposable
         _mpv = create();
         if (_mpv == 0) return false;
 
-        setOpt(_mpv, "osc", "yes");
+        if (wid != 0)
+        {
+            setOpt(_mpv, "wid", wid.ToString());
+            setOpt(_mpv, "osc", "no");
+        }
+        else
+        {
+            setOpt(_mpv, "osc", "yes");
+            setOpt(_mpv, "force-window", "yes");
+        }
         setOpt(_mpv, "input-default-bindings", "yes");
         setOpt(_mpv, "input-vo-keyboard", "yes");
         setOpt(_mpv, "hwdec", "auto-safe");
-        setOpt(_mpv, "force-window", "yes");
-        setOpt(_mpv, "title", "Super TV — Reproductor Avalonia");
+        setOpt(_mpv, "keep-open", "yes");
         return init(_mpv) >= 0;
     }
 
-    public bool Play(string url, string title)
+    public bool Play(string url, string title, nint wid = 0)
     {
-        if (!EnsureInit() || _command == null) return false;
-        var p1 = Marshal.StringToCoTaskMemUTF8("loadfile");
-        var p2 = Marshal.StringToCoTaskMemUTF8(url);
+        if (!EnsureInit(wid) || _command == null) return false;
+        return RunCommand("loadfile", url);
+    }
+
+    public void TogglePause() => RunCommand("cycle", "pause");
+    public void Stop() => RunCommand("stop");
+
+    private bool RunCommand(params string[] args)
+    {
+        if (_mpv == 0 || _command == null) return false;
+        var ptrs = new nint[args.Length + 1];
+        for (var i = 0; i < args.Length; i++)
+            ptrs[i] = Marshal.StringToCoTaskMemUTF8(args[i]);
         try
         {
-            var args = new nint[] { p1, p2, 0 };
-            return _command(_mpv, args) >= 0;
+            return _command(_mpv, ptrs) >= 0;
         }
         finally
         {
-            Marshal.FreeCoTaskMem(p1);
-            Marshal.FreeCoTaskMem(p2);
+            for (var i = 0; i < args.Length; i++)
+                Marshal.FreeCoTaskMem(ptrs[i]);
         }
     }
 
