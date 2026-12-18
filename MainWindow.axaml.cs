@@ -57,7 +57,8 @@ public partial class MainWindow : Window
             PlayerTitle.Text = item.Title;
             CatalogView.IsVisible = false;
             PlayerView.IsVisible = true;
-            await Task.Delay(60);
+            for (var i = 0; i < 20 && VideoHost.Handle == 0; i++)
+                await Task.Delay(30);
 
             if (!_mpv.Play(url, item.Title, VideoHost.Handle))
             {
@@ -69,6 +70,11 @@ public partial class MainWindow : Window
     }
 
     private void OnPlayPauseClick(object? sender, RoutedEventArgs e) => _mpv.TogglePause();
+
+    private void OnFullscreenClick(object? sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState.FullScreen;
+    }
 
     private void OnBackClick(object? sender, RoutedEventArgs e)
     {

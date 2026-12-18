@@ -58,19 +58,52 @@
 
     <!-- Embedded Player View (Super TV Rust style) -->
     <Grid x:Name="PlayerView" IsVisible="False" Background="#000000" RowDefinitions="Auto,*,Auto">
-      <Border Grid.Row="0" Background="#CC0B0E14" Padding="18,12">
-        <Grid ColumnDefinitions="Auto,*">
-          <Button Content="← Volver al catálogo" Click="OnBackClick" Background="#1E293B" Foreground="#F8FAFC" CornerRadius="8" Padding="14,8"/>
-          <TextBlock x:Name="PlayerTitle" Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+      <!-- Top Bar -->
+      <Border Grid.Row="0" Background="#E60B0E14" Padding="18,12">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+            <Button Content="←" Click="OnBackClick" Background="Transparent" Foreground="#F8FAFC" FontSize="18" Padding="8,4" CornerRadius="8"/>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock x:Name="PlayerTitle" FontSize="16" FontWeight="Bold" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Text="Super TV" FontSize="11" Foreground="#9CA3AF"/>
+            </StackPanel>
+          </StackPanel>
+
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Border BorderBrush="#22C55E" BorderThickness="1" Background="#1A22C55E" CornerRadius="14" Padding="10,4">
+              <TextBlock Text="⚡ libmpv GPU" FontSize="12" FontWeight="SemiBold" Foreground="#4ADE80"/>
+            </Border>
+            <Button Content="Ajustar" Background="Transparent" Foreground="#E2E8F0" FontSize="12" Padding="8,5"/>
+            <Button Content="Pantalla completa" Click="OnFullscreenClick" Background="Transparent" Foreground="#E2E8F0" FontSize="12" Padding="8,5"/>
+          </StackPanel>
         </Grid>
       </Border>
 
       <ctrl:MpvVideoHost x:Name="VideoHost" Grid.Row="1"/>
 
-      <Border Grid.Row="2" Background="#CC0B0E14" Padding="20,12">
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="14">
-          <Button Content="⏯ Play / Pausa" Click="OnPlayPauseClick" Background="#0EA5E9" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="8" Padding="18,9"/>
-          <Button Content="⏹ Detener" Click="OnBackClick" Background="#334155" Foreground="#F8FAFC" CornerRadius="8" Padding="16,9"/>
+      <!-- Bottom Bar -->
+      <Border Grid.Row="2" Background="#E60B0E14" Padding="20,10,20,14">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <TextBlock Grid.Column="0" Text="00:00" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <ProgressBar Grid.Column="1" Value="0" Maximum="100" Height="4" Foreground="#FFFFFF" Background="#334155" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="2" Text="00:00" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="10,0,0,0"/>
+          </Grid>
+
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <Button Content="⏯" Click="OnPlayPauseClick" Background="#FFFFFF" Foreground="#0B0E14" FontWeight="Bold" Width="36" Height="36" CornerRadius="18" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
+              <Button Content="↺ 10s" Background="Transparent" Foreground="#E2E8F0" FontSize="12" Padding="8,6"/>
+              <Button Content="10s ↻" Background="Transparent" Foreground="#E2E8F0" FontSize="12" Padding="8,6"/>
+              <TextBlock Text="🔊 100%" FontSize="12" Foreground="#E2E8F0" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <Button Content="⏹ Detener" Click="OnBackClick" Background="#1E293B" Foreground="#F8FAFC" FontSize="12" CornerRadius="6" Padding="10,6"/>
+              <Button Content="1.0x" Background="Transparent" Foreground="#E2E8F0" FontSize="12" Padding="8,6"/>
+              <Button Content="⛶" Click="OnFullscreenClick" Background="Transparent" Foreground="#E2E8F0" FontSize="14" Padding="8,6"/>
+            </StackPanel>
+          </Grid>
         </StackPanel>
       </Border>
     </Grid>
