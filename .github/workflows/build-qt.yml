@@ -1,0 +1,46 @@
+name: Super TV — C++ / QML (Qt 6) Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - qt-cpp
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Qt 6 (win-x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.1'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+      - name: Configure & Build Qt 6 Release
+        shell: pwsh
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+          New-Item -ItemType Directory -Force -Path "publish" | Out-Null
+          Copy-Item "build\SuperTV.Qt.exe" "publish\SuperTV.Qt.exe"
+          windeployqt --release --qmldir qml "publish\SuperTV.Qt.exe"
+      - name: Package & Publish to qt-preview release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Compress-Archive -Path "publish/*" -DestinationPath "SuperTV-Qt-Windows-x64.zip" -Force
+          gh release view qt-preview -R ${{ github.repository }} 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create qt-preview "SuperTV-Qt-Windows-x64.zip" -R ${{ github.repository }} --prerelease --title "Super TV Qt C++/QML (Preview)" --notes "Compilación C++ / QML (Qt 6) para Windows x64"
+          } else {
+            gh release upload qt-preview "SuperTV-Qt-Windows-x64.zip" -R ${{ github.repository }} --clobber
+          }
