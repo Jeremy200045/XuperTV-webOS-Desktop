@@ -1,31 +1,46 @@
 #include "CatalogModel.h"
 #include <QCoreApplication>
-#include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <algorithm>
+#include <cstdlib>
 
 #ifdef _WIN32
 #include <windows.h>
 using MpvCreateFn = void* (*)();
 using MpvInitFn = int (*)(void*);
 using MpvSetOptFn = int (*)(void*, const char*, const char*);
+using MpvSetPropFn = int (*)(void*, const char*, const char*);
+using MpvGetPropFn = char* (*)(void*, const char*);
+using MpvFreeFn = void (*)(void*);
 using MpvCmdFn = int (*)(void*, const char**);
 using MpvDestroyFn = void (*)(void*);
+static MpvSetPropFn g_mpvSetProp = nullptr;
+static MpvGetPropFn g_mpvGetProp = nullptr;
+static MpvFreeFn g_mpvFree = nullptr;
 static MpvCmdFn g_mpvCmd = nullptr;
 static MpvDestroyFn g_mpvDestroy = nullptr;
 #endif
 
-CatalogModel::CatalogModel(QObject* parent) : QAbstractListModel(parent) {}
+CatalogModel::CatalogModel(QObject* parent) : QAbstractListModel(parent) {
+    m_timer.setInterval(500);
+    connect(&m_timer, &QTimer::timeout, this, &CatalogModel::pollStats);
+}
 
 CatalogModel::~CatalogModel() {
+    m_timer.stop();
 #ifdef _WIN32
     if (m_mpv && g_mpvDestroy) {
         g_mpvDestroy(m_mpv);
         m_mpv = nullptr;
+    }
+    if (m_videoHwnd) {
+        DestroyWindow(reinterpret_cast<HWND>(m_videoHwnd));
+        m_videoHwnd = 0;
     }
 #endif
 }
@@ -152,6 +167,15 @@ bool CatalogModel::ensureMpv() {
     }
     if (found.isEmpty()) return false;
 
+    if (!m_videoHwnd && m_hostWinId) {
+        HWND parent = reinterpret_cast<HWND>(m_hostWinId);
+        HWND child = CreateWindowExW(
+            0, L"STATIC", L"",
+            WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+            0, 60, 800, 500, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+        m_videoHwnd = reinterpret_cast<quintptr>(child);
+    }
+
     HMODULE lib = LoadLibraryW(reinterpret_cast<LPCWSTR>(found.utf16()));
     if (!lib) return false;
     m_mpvLib = lib;
@@ -159,21 +183,54 @@ bool CatalogModel::ensureMpv() {
     auto create = reinterpret_cast<MpvCreateFn>(GetProcAddress(lib, "mpv_create"));
     auto init = reinterpret_cast<MpvInitFn>(GetProcAddress(lib, "mpv_initialize"));
     auto setOpt = reinterpret_cast<MpvSetOptFn>(GetProcAddress(lib, "mpv_set_option_string"));
+    g_mpvSetProp = reinterpret_cast<MpvSetPropFn>(GetProcAddress(lib, "mpv_set_property_string"));
+    g_mpvGetProp = reinterpret_cast<MpvGetPropFn>(GetProcAddress(lib, "mpv_get_property_string"));
+    g_mpvFree = reinterpret_cast<MpvFreeFn>(GetProcAddress(lib, "mpv_free"));
     g_mpvCmd = reinterpret_cast<MpvCmdFn>(GetProcAddress(lib, "mpv_command"));
     g_mpvDestroy = reinterpret_cast<MpvDestroyFn>(GetProcAddress(lib, "mpv_terminate_destroy"));
     if (!create || !init || !setOpt || !g_mpvCmd) return false;
 
     m_mpv = create();
     if (!m_mpv) return false;
-    setOpt(m_mpv, "osc", "yes");
+
+    if (m_videoHwnd) {
+        const QByteArray widStr = QByteArray::number(static_cast<qulonglong>(m_videoHwnd));
+        setOpt(m_mpv, "wid", widStr.constData());
+        setOpt(m_mpv, "osc", "no");
+    } else {
+        setOpt(m_mpv, "osc", "yes");
+        setOpt(m_mpv, "force-window", "yes");
+    }
+
+    // Rust SuperTV GPU + fast-start + 600s readahead buffer tuning
     setOpt(m_mpv, "input-default-bindings", "yes");
     setOpt(m_mpv, "input-vo-keyboard", "yes");
-    setOpt(m_mpv, "hwdec", "auto-safe");
-    setOpt(m_mpv, "force-window", "yes");
-    setOpt(m_mpv, "title", "Super TV — C++ / QML");
+    setOpt(m_mpv, "hwdec", "d3d11va,auto-safe");
+    setOpt(m_mpv, "keep-open", "yes");
+    setOpt(m_mpv, "cache", "yes");
+    setOpt(m_mpv, "cache-secs", "600");
+    setOpt(m_mpv, "demuxer-readahead-secs", "600");
+    setOpt(m_mpv, "demuxer-max-bytes", "320MiB");
+    setOpt(m_mpv, "demuxer-max-back-bytes", "96MiB");
+    setOpt(m_mpv, "stream-buffer-size", "6MiB");
+    setOpt(m_mpv, "cache-pause-wait", "1.5");
+    setOpt(m_mpv, "demuxer-lavf-probesize", "524288");
+    setOpt(m_mpv, "demuxer-lavf-analyzeduration", "0.8");
     return init(m_mpv) >= 0;
 #else
     return false;
+#endif
+}
+
+void CatalogModel::setVideoBounds(int x, int y, int w, int h, bool visible) {
+#ifdef _WIN32
+    if (!m_videoHwnd) return;
+    HWND hwnd = reinterpret_cast<HWND>(m_videoHwnd);
+    if (visible && w > 0 && h > 0) {
+        SetWindowPos(hwnd, HWND_TOP, x, y, w, h, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+    } else {
+        ShowWindow(hwnd, SW_HIDE);
+    }
 #endif
 }
 
@@ -183,6 +240,7 @@ bool CatalogModel::playStream(const QString& url, const QString& title) {
     const QByteArray u8 = url.toUtf8();
     const char* args[] = { "loadfile", u8.constData(), nullptr };
     setStatus("Reproduciendo " + title + "...");
+    m_timer.start();
     return g_mpvCmd(m_mpv, args) >= 0;
 #else
     return false;
@@ -199,10 +257,81 @@ void CatalogModel::togglePause() {
 }
 
 void CatalogModel::stopPlayer() {
+    m_timer.stop();
+    setVideoBounds(0, 0, 0, 0, false);
 #ifdef _WIN32
     if (m_mpv && g_mpvCmd) {
         const char* args[] = { "stop", nullptr };
         g_mpvCmd(m_mpv, args);
     }
 #endif
+}
+
+void CatalogModel::seekRelative(double secs) {
+#ifdef _WIN32
+    if (m_mpv && g_mpvCmd) {
+        const QByteArray s = QByteArray::number(secs);
+        const char* args[] = { "seek", s.constData(), "relative", nullptr };
+        g_mpvCmd(m_mpv, args);
+    }
+#endif
+}
+
+void CatalogModel::seekAbsolute(double secs) {
+#ifdef _WIN32
+    if (m_mpv && g_mpvCmd) {
+        const QByteArray s = QByteArray::number(secs);
+        const char* args[] = { "seek", s.constData(), "absolute", nullptr };
+        g_mpvCmd(m_mpv, args);
+    }
+#endif
+}
+
+void CatalogModel::setVolume(double vol) {
+#ifdef _WIN32
+    if (m_mpv && g_mpvSetProp) {
+        const QByteArray s = QByteArray::number(std::clamp(static_cast<int>(vol), 0, 100));
+        g_mpvSetProp(m_mpv, "volume", s.constData());
+    }
+#endif
+}
+
+void CatalogModel::setSpeed(double speed) {
+#ifdef _WIN32
+    if (m_mpv && g_mpvSetProp) {
+        const QByteArray s = QByteArray::number(speed, 'f', 2);
+        g_mpvSetProp(m_mpv, "speed", s.constData());
+    }
+#endif
+}
+
+double CatalogModel::getMpvDouble(const char* prop) {
+#ifdef _WIN32
+    if (!m_mpv || !g_mpvGetProp || !g_mpvFree) return 0;
+    char* val = g_mpvGetProp(m_mpv, prop);
+    if (!val) return 0;
+    double res = std::atof(val);
+    g_mpvFree(val);
+    return res;
+#else
+    return 0;
+#endif
+}
+
+void CatalogModel::pollStats() {
+    m_timePos = getMpvDouble("time-pos");
+    m_duration = getMpvDouble("duration");
+    m_bufferSecs = static_cast<int>(getMpvDouble("demuxer-cache-duration"));
+    emit playerStatsChanged();
+}
+
+QString CatalogModel::formatTime(double secs) {
+    if (secs <= 0) return "00:00";
+    int total = static_cast<int>(secs);
+    int h = total / 3600;
+    int m = (total % 3600) / 60;
+    int s = total % 60;
+    if (h > 0)
+        return QString("%1:%2:%3").arg(h).arg(m, 2, 10, QChar('0')).arg(s, 2, 10, QChar('0'));
+    return QString("%1:%2").arg(m, 2, 10, QChar('0')).arg(s, 2, 10, QChar('0'));
 }

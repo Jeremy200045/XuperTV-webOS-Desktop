@@ -1,6 +1,7 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQuickWindow>
 #include "CatalogModel.h"
 
 int main(int argc, char* argv[]) {
@@ -13,6 +14,9 @@ int main(int argc, char* argv[]) {
     if (engine.rootObjects().isEmpty())
         return -1;
 
+    if (auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().first())) {
+        model.setHostWindow(win->winId());
+    }
     model.loadBootstrap();
     return app.exec();
 }

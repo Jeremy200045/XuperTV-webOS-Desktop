@@ -10,11 +10,28 @@ ApplicationWindow {
     title: "Super TV — C++ / QML (Qt 6)"
     color: "#0B0E14"
 
+    property bool playerOpen: false
+    property string currentTitle: ""
+    property double playSpeed: 1.0
+    property bool syncingSlider: false
+
+    function syncVideoRect() {
+        if (playerOpen) {
+            catalogModel.setVideoBounds(0, 58, win.width, Math.max(100, win.height - 148), true)
+        } else {
+            catalogModel.setVideoBounds(0, 0, 0, 0, false)
+        }
+    }
+
+    onWidthChanged: syncVideoRect()
+    onHeightChanged: syncVideoRect()
+
+    // Catalog View
     RowLayout {
         anchors.fill: parent
+        visible: !win.playerOpen
         spacing: 0
 
-        // Sidebar
         Rectangle {
             Layout.preferredWidth: 220
             Layout.fillHeight: true
@@ -25,18 +42,8 @@ ApplicationWindow {
                 anchors.margins: 18
                 spacing: 10
 
-                Text {
-                    text: "SUPER TV"
-                    color: "#38BDF8"
-                    font.pixelSize: 22
-                    font.bold: true
-                }
-                Text {
-                    text: "C++ / QML · Qt 6"
-                    color: "#9CA3AF"
-                    font.pixelSize: 12
-                    Layout.bottomMargin: 14
-                }
+                Text { text: "SUPER TV"; color: "#38BDF8"; font.pixelSize: 22; font.bold: true }
+                Text { text: "C++ / QML · Qt 6"; color: "#9CA3AF"; font.pixelSize: 12; Layout.bottomMargin: 14 }
 
                 Repeater {
                     model: [
@@ -61,24 +68,17 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.topMargin: 20
                 }
-
                 Item { Layout.fillHeight: true }
             }
         }
 
-        // Catalog Grid
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.margins: 24
             spacing: 16
 
-            Text {
-                text: catalogModel.headerTitle
-                color: "#F3F4F6"
-                font.pixelSize: 22
-                font.bold: true
-            }
+            Text { text: catalogModel.headerTitle; color: "#F3F4F6"; font.pixelSize: 22; font.bold: true }
 
             GridView {
                 Layout.fillWidth: true
@@ -89,53 +89,130 @@ ApplicationWindow {
                 model: catalogModel
 
                 delegate: Rectangle {
-                    width: 160
-                    height: 260
-                    radius: 10
-                    color: "#151B28"
-                    border.color: "#243044"
-                    border.width: 1
+                    width: 160; height: 260; radius: 10
+                    color: "#151B28"; border.color: "#243044"; border.width: 1
 
                     ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 6
-
+                        anchors.fill: parent; anchors.margins: 8; spacing: 6
                         Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 196
-                            radius: 6
-                            color: "#1F2937"
-                            clip: true
-
-                            Image {
-                                anchors.fill: parent
-                                source: posterUrl
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                            }
+                            Layout.fillWidth: true; Layout.preferredHeight: 196; radius: 6; color: "#1F2937"; clip: true
+                            Image { anchors.fill: parent; source: posterUrl; fillMode: Image.PreserveAspectCrop; asynchronous: true }
                         }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: title
-                            color: "#F3F4F6"
-                            font.pixelSize: 13
-                            font.bold: true
-                            elide: Text.ElideRight
-                        }
-
-                        Text {
-                            text: year
-                            color: "#9CA3AF"
-                            font.pixelSize: 11
-                        }
+                        Text { Layout.fillWidth: true; text: title; color: "#F3F4F6"; font.pixelSize: 13; font.bold: true; elide: Text.ElideRight }
+                        Text { text: year; color: "#9CA3AF"; font.pixelSize: 11 }
                     }
 
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: catalogModel.playStream(streamUrl, title)
+                        onClicked: {
+                            win.currentTitle = title
+                            win.playerOpen = true
+                            win.syncVideoRect()
+                            catalogModel.playStream(streamUrl, title)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Embedded Player View (Super TV Rust style)
+    Item {
+        anchors.fill: parent
+        visible: win.playerOpen
+
+        // Top Bar
+        Rectangle {
+            anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+            height: 58; color: "#0B0E14"
+
+            RowLayout {
+                anchors.fill: parent; anchors.leftMargin: 18; anchors.rightMargin: 18; spacing: 14
+
+                Button {
+                    text: "←"
+                    onClicked: {
+                        catalogModel.stopPlayer()
+                        win.playerOpen = false
+                        win.syncVideoRect()
+                    }
+                }
+
+                ColumnLayout {
+                    spacing: 1
+                    Text { text: win.currentTitle; color: "#FFFFFF"; font.pixelSize: 16; font.bold: true }
+                    Text { text: "Super TV"; color: "#9CA3AF"; font.pixelSize: 11 }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Rectangle {
+                    radius: 14; color: "#1A22C55E"; border.color: "#22C55E"; border.width: 1
+                    implicitWidth: badgeTxt.implicitWidth + 20; implicitHeight: 28
+                    Text {
+                        id: badgeTxt
+                        anchors.centerIn: parent
+                        text: "⚡ libmpv GPU · Buffer +" + catalogModel.bufferSecs + "s"
+                        color: "#4ADE80"; font.pixelSize: 12; font.bold: true
+                    }
+                }
+
+                Button {
+                    text: "⛶"
+                    onClicked: win.visibility = (win.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen)
+                }
+            }
+        }
+
+        // Bottom Bar
+        Rectangle {
+            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+            height: 90; color: "#0B0E14"
+
+            ColumnLayout {
+                anchors.fill: parent; anchors.leftMargin: 20; anchors.rightMargin: 20; anchors.topMargin: 8; anchors.bottomMargin: 10; spacing: 6
+
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    Text { text: catalogModel.timePosText; color: "#CBD5E1"; font.pixelSize: 11 }
+                    Slider {
+                        id: seekSlider
+                        Layout.fillWidth: true
+                        from: 0
+                        to: Math.max(1, catalogModel.duration)
+                        value: catalogModel.timePos
+                        onMoved: catalogModel.seekAbsolute(value)
+                    }
+                    Text { text: catalogModel.durationText; color: "#CBD5E1"; font.pixelSize: 11 }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    Button { text: "⏯"; onClicked: catalogModel.togglePause() }
+                    Button { text: "↺ 10s"; onClicked: catalogModel.seekRelative(-10) }
+                    Button { text: "10s ↻"; onClicked: catalogModel.seekRelative(10) }
+                    Text { text: "🔊"; color: "#E2E8F0"; font.pixelSize: 13 }
+                    Slider {
+                        Layout.preferredWidth: 90
+                        from: 0; to: 100; value: 100
+                        onMoved: catalogModel.setVolume(value)
+                    }
+                    Item { Layout.fillWidth: true }
+                    Button {
+                        text: win.playSpeed + "x"
+                        onClicked: {
+                            win.playSpeed = (win.playSpeed === 1.0 ? 1.25 : win.playSpeed === 1.25 ? 1.5 : win.playSpeed === 1.5 ? 2.0 : 1.0)
+                            catalogModel.setSpeed(win.playSpeed)
+                        }
+                    }
+                    Button {
+                        text: "⏹ Detener"
+                        onClicked: {
+                            catalogModel.stopPlayer()
+                            win.playerOpen = false
+                            win.syncVideoRect()
+                        }
                     }
                 }
             }
