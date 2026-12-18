@@ -170,9 +170,10 @@ bool CatalogModel::ensureMpv() {
     if (!m_videoHwnd && m_hostWinId) {
         HWND parent = reinterpret_cast<HWND>(m_hostWinId);
         HWND child = CreateWindowExW(
-            0, L"STATIC", L"",
-            WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
-            0, 60, 800, 500, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            L"STATIC", L"",
+            WS_POPUP | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+            0, 0, 800, 500, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
         m_videoHwnd = reinterpret_cast<quintptr>(child);
     }
 
@@ -224,10 +225,13 @@ bool CatalogModel::ensureMpv() {
 
 void CatalogModel::setVideoBounds(int x, int y, int w, int h, bool visible) {
 #ifdef _WIN32
-    if (!m_videoHwnd) return;
+    if (!m_videoHwnd || !m_hostWinId) return;
     HWND hwnd = reinterpret_cast<HWND>(m_videoHwnd);
+    HWND parent = reinterpret_cast<HWND>(m_hostWinId);
     if (visible && w > 0 && h > 0) {
-        SetWindowPos(hwnd, HWND_TOP, x, y, w, h, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+        POINT pt { x, y };
+        ClientToScreen(parent, &pt);
+        SetWindowPos(hwnd, HWND_TOP, pt.x, pt.y, w, h, SWP_SHOWWINDOW | SWP_NOACTIVATE);
     } else {
         ShowWindow(hwnd, SW_HIDE);
     }

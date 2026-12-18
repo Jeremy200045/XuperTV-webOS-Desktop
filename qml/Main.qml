@@ -16,13 +16,16 @@ ApplicationWindow {
     property bool syncingSlider: false
 
     function syncVideoRect() {
+        var dpr = Screen.devicePixelRatio || 1.0
         if (playerOpen) {
-            catalogModel.setVideoBounds(0, 58, win.width, Math.max(100, win.height - 148), true)
+            catalogModel.setVideoBounds(0, Math.round(58 * dpr), Math.round(win.width * dpr), Math.round(Math.max(100, win.height - 148) * dpr), true)
         } else {
             catalogModel.setVideoBounds(0, 0, 0, 0, false)
         }
     }
 
+    onXChanged: syncVideoRect()
+    onYChanged: syncVideoRect()
     onWidthChanged: syncVideoRect()
     onHeightChanged: syncVideoRect()
 
@@ -132,6 +135,9 @@ ApplicationWindow {
 
                 Button {
                     text: "←"
+                    implicitWidth: 36; implicitHeight: 36
+                    background: Rectangle { color: parent.hovered ? "#1E293B" : "transparent"; radius: 8 }
+                    contentItem: Text { text: "←"; color: "#F8FAFC"; font.pixelSize: 18; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                     onClicked: {
                         catalogModel.stopPlayer()
                         win.playerOpen = false
@@ -160,6 +166,9 @@ ApplicationWindow {
 
                 Button {
                     text: "⛶"
+                    implicitWidth: 36; implicitHeight: 36
+                    background: Rectangle { color: parent.hovered ? "#1E293B" : "transparent"; radius: 8 }
+                    contentItem: Text { text: "⛶"; color: "#E2E8F0"; font.pixelSize: 16; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                     onClicked: win.visibility = (win.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen)
                 }
             }
@@ -189,9 +198,24 @@ ApplicationWindow {
 
                 RowLayout {
                     Layout.fillWidth: true; spacing: 10
-                    Button { text: "⏯"; onClicked: catalogModel.togglePause() }
-                    Button { text: "↺ 10s"; onClicked: catalogModel.seekRelative(-10) }
-                    Button { text: "10s ↻"; onClicked: catalogModel.seekRelative(10) }
+                    Button {
+                        implicitWidth: 36; implicitHeight: 36
+                        background: Rectangle { color: "#FFFFFF"; radius: 18 }
+                        contentItem: Text { text: "⏯"; color: "#0B0E14"; font.pixelSize: 15; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        onClicked: catalogModel.togglePause()
+                    }
+                    Button {
+                        implicitWidth: 52; implicitHeight: 32
+                        background: Rectangle { color: parent.hovered ? "#1E293B" : "transparent"; radius: 6 }
+                        contentItem: Text { text: "↺ 10s"; color: "#E2E8F0"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        onClicked: catalogModel.seekRelative(-10)
+                    }
+                    Button {
+                        implicitWidth: 52; implicitHeight: 32
+                        background: Rectangle { color: parent.hovered ? "#1E293B" : "transparent"; radius: 6 }
+                        contentItem: Text { text: "10s ↻"; color: "#E2E8F0"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        onClicked: catalogModel.seekRelative(10)
+                    }
                     Text { text: "🔊"; color: "#E2E8F0"; font.pixelSize: 13 }
                     Slider {
                         Layout.preferredWidth: 90
@@ -200,14 +224,18 @@ ApplicationWindow {
                     }
                     Item { Layout.fillWidth: true }
                     Button {
-                        text: win.playSpeed + "x"
+                        implicitWidth: 48; implicitHeight: 32
+                        background: Rectangle { color: parent.hovered ? "#1E293B" : "transparent"; radius: 6 }
+                        contentItem: Text { text: win.playSpeed + "x"; color: "#E2E8F0"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         onClicked: {
                             win.playSpeed = (win.playSpeed === 1.0 ? 1.25 : win.playSpeed === 1.25 ? 1.5 : win.playSpeed === 1.5 ? 2.0 : 1.0)
                             catalogModel.setSpeed(win.playSpeed)
                         }
                     }
                     Button {
-                        text: "⏹ Detener"
+                        implicitWidth: 84; implicitHeight: 32
+                        background: Rectangle { color: parent.hovered ? "#334155" : "#1E293B"; radius: 6 }
+                        contentItem: Text { text: "⏹ Detener"; color: "#F8FAFC"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         onClicked: {
                             catalogModel.stopPlayer()
                             win.playerOpen = false
