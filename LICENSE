@@ -1,0 +1,19 @@
+Copyright (c) 2026 Jeremy200045 — Super TV & Super Pancho
+Todos los derechos reservados / All Rights Reserved.
+
+1. ALCANCE Y RESTRICCIONES
+Este repositorio distribuye únicamente lanzamientos oficiales compilados y documentación
+de Super TV v3 y Super Pancho para uso personal no comercial.
+
+Salvo autorización expresa y por escrito del titular de los derechos:
+- No se concede licencia de código abierto sobre el software, diseño, marca ni binarios.
+- Queda prohibida la copia, modificación, reempaquetado, suplantación de identidad o
+  redistribución comercial de este proyecto o de sus instaladores/APKs.
+
+2. COMPONENTES DE TERCEROS
+Las versiones compiladas utilizan librerías de terceros (como libmpv / FFmpeg, Google
+Media3 / ExoPlayer, Tauri, Avalonia UI y Qt 6), las cuales permanecen regidas por sus
+respectivas licencias de origen y pertenecen a sus respectivos autores.
+
+3. EXCLUSIÓN DE GARANTÍA
+El software se proporciona "tal cual", sin garantías de ningún tipo.
